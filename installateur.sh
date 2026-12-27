@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-version=1.0
+version=1.1
 
 xcodebuild -quiet -project Lucarne.xcodeproj -target Lucarne -configuration Release \
   SYMROOT="$tmp/build" OBJROOT="$tmp/obj" build

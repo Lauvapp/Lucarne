@@ -26,6 +26,9 @@ Pour te déconnecter : menu **Lucarne > Se déconnecter de YouTube** (Safari n'e
 
 Raccourcis : ⌘1 à ⌘6 pour les sections, ⌘F pour chercher, ⌘[ pour revenir, ⌘R pour actualiser.
 
+**Recherche** : dès deux lettres, des aperçus apparaissent sous le champ, avec les chaînes d'abord, puis les vidéos. Un clic ouvre
+directement. Le texte tapé est envoyé à YouTube sans ton compte, donc sans remplir ton historique.
+
 ## Réglages
 
 Bouton en forme de roue dentée, en haut de la fenêtre (ou ⌘,) : page au démarrage (Accueil par défaut), vidéo qui reste en place pendant que les
@@ -55,7 +58,7 @@ seule : il faut remplacer `App/SponsorBlockExtension.zip` puis refaire l'install
   youtube.com, avec ta session. Ce que tu regardes compte donc dans ton historique, et les pubs restent celles du site.
 - **Shorts.** Tout ce qui mène à une page `/shorts/` est masqué, et une telle page est refermée. Un Short rangé dans une
   playlist ou l'historique comme une vidéo normale peut encore apparaître.
-- **Si YouTube change son site**, corrige `css` dans `App/SiteView.swift`.
+- **Si YouTube change son site**, corrige `css` et `navigate` dans `App/SiteView.swift`, ou `App/Suggestions.swift` pour les aperçus.
 - **Session.** Elle est gardée sur ce Mac, dans les données web de Lucarne. Le mot de passe n'est jamais enregistré par l'app.
 
 ## Modifier l'app

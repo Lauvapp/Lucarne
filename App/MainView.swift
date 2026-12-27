@@ -46,6 +46,7 @@ struct MainView: View {
             let q = query.trimmingCharacters(in: .whitespaces)
             if !q.isEmpty { library.place = .search(q); library.path = [] }
         }
+        .suggestions($query, find: library.suggest) { h in Task { await library.open(h) } }
         .task { await library.loadSidebar() }
     }
 }

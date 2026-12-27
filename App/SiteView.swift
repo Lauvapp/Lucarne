@@ -36,6 +36,17 @@ enum SiteSection: String, CaseIterable, Identifiable {
         case .liked: "/playlist?list=LL"
         }
     }
+    /// Nom de la page pour YouTube.
+    var browseID: String {
+        switch self {
+        case .home: "FEwhat_to_watch"
+        case .subscriptions: "FEsubscriptions"
+        case .history: "FEhistory"
+        case .playlists: "FEplaylist_aggregation"
+        case .later: "VLWL"
+        case .liked: "VLLL"
+        }
+    }
     /// Page affichée à l'ouverture de l'app.
     static var start: Self { UserDefaults.standard.string(forKey: "start").flatMap(Self.init) ?? .home }
     var url: URL { URL(string: "https://www.youtube.com" + path)! }
@@ -83,13 +94,12 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     html:not([data-lucarne-joined]) ytd-watch-flexy[is-two-columns_]:not([theater], [fullscreen]) #secondary {
       position: sticky !important; top: 0; align-self: flex-start; height: 100vh; box-sizing: border-box;
       overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+    /* La lueur autour de la vidéo, redessinée sans arrêt, triple le travail de la page. */
+    ytd-watch-flexy [id^="cinematics"] { display: none !important; }
     /* Fenêtre étroite : elles sont sous la vidéo, qui reste collée en haut s'il reste assez de place dessous. */
     @media (max-aspect-ratio: 4/3) {
       html:not([data-lucarne-joined]) ytd-watch-flexy[is-single-column]:not([fullscreen]) #full-bleed-container {
         position: sticky !important; top: 0; z-index: 100; }
-      /* La lueur d'ambiance passerait par-dessus le texte. */
-      html:not([data-lucarne-joined]) ytd-watch-flexy[is-single-column]:not([fullscreen]) #full-bleed-container [id^="cinematics"] {
-        display: none !important; }
     }
     """
 
@@ -182,12 +192,18 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         return s.isEmpty ? "YouTube" : s
     }
 
-    func open(_ s: SiteSection) { load(s.url) }
+    func open(_ s: SiteSection) {
+        go(s.url, s.browseID.hasPrefix("VL") ? "PLAYLIST" : "BROWSE", ["browseEndpoint": ["browseId": s.browseID]])
+    }
+    func open(_ h: Hit) {
+        if h.kind == .channel { go(h.url, "CHANNEL", ["browseEndpoint": ["browseId": h.id]]) }
+        else { go(h.url, "WATCH", ["watchEndpoint": ["videoId": h.id]]) }
+    }
     func search(_ q: String) {
         var c = URLComponents(string: "https://www.youtube.com/results")!
         c.queryItems = [.init(name: "search_query", value: q)]
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        load(c.url!)
+        go(c.url!, "SEARCH", ["searchEndpoint": ["query": q]])
     }
     func back() { webView.goBack() }
     func reload() { failure = nil; if webView.url == nil { open(.start) } else { webView.reload() } }
@@ -198,6 +214,26 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         webView.load(URLRequest(url: URL(string: "about:blank")!))
     }
     func openSponsorSettings() { sponsorBlock.openSettings() }
+    /// Change de page comme un clic sur le site, bien plus vite qu'un chargement complet. Si le site ne réagit pas, la page est chargée.
+    private func go(_ u: URL, _ type: String, _ target: [String: Any]) {
+        guard failure == nil, webView.url?.host() == "www.youtube.com" else { return load(u) }
+        var endpoint = target
+        endpoint["commandMetadata"] = ["webCommandMetadata": ["url": u.absoluteString.replacingOccurrences(of: "https://www.youtube.com", with: ""),
+                                                              "webPageType": "WEB_PAGE_TYPE_" + type]]
+        Task {
+            let started = try? await webView.callAsyncJavaScript(Self.navigate, arguments: ["endpoint": endpoint], contentWorld: .page) as? Bool
+            if started != true { load(u) }
+        }
+    }
+    static let navigate = """
+    const app = document.querySelector('ytd-app');
+    let started = false;
+    const on = () => { started = true; };
+    addEventListener('yt-navigate-start', on);
+    app?.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint } }));
+    removeEventListener('yt-navigate-start', on);
+    return started;
+    """
     private func load(_ u: URL) {
         failure = nil
         Task { await ready?.value; webView.load(URLRequest(url: u)) }
@@ -281,6 +317,7 @@ struct SiteMainView: View {
                 let q = query.trimmingCharacters(in: .whitespaces)
                 if !q.isEmpty { browser.search(q) }
             }
+            .suggestions($query, find: Suggestions.find) { browser.open($0) }
         }
         .sheet(isPresented: Bindable(browser.downloader).shown) { DownloadSheet(downloader: browser.downloader) }
         .onAppear { if browser.webView.url == nil { browser.open(.start) } }

@@ -75,6 +75,29 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(Downloader.step("LUC|none|Unknown"))
     }
 
+    func testSuggestions() throws {
+        func answer(_ items: String) -> Data { Data(#"{"contents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[\#(items)]}}]}}}"#.utf8) }
+        let channels = answer(#"{"channelRenderer":{"channelId":"UC1","title":{"simpleText":"Écran Large"},"subscriberCountText":{"simpleText":"@EcranLarge"},"videoCountText":{"simpleText":"1 M d’abonnés"},"thumbnail":{"thumbnails":[{"url":"//yt3.ggpht.com/a"}]}}},{"channelRenderer":{"channelId":"UC2","title":{"simpleText":"Autre"}}}"#)
+        let videos = answer(#"{"adSlotRenderer":{}},{"videoRenderer":{"videoId":"abc","title":{"runs":[{"text":"Une "},{"text":"vidéo"}]},"ownerText":{"runs":[{"text":"Chaîne"}]},"lengthText":{"simpleText":"10:35"}}},{"videoRenderer":{"videoId":"court","title":{"simpleText":"Short"},"navigationEndpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/shorts/court"}}}}}"#)
+        let hits = try Suggestions.hits(channels: channels, videos: videos, for: "ecran large")
+        XCTAssertEqual(hits, [Hit(kind: .channel, id: "UC1", title: "Écran Large", detail: "1 M d’abonnés", image: URL(string: "https://yt3.ggpht.com/a")),
+                              Hit(kind: .video, id: "abc", title: "Une vidéo", detail: "Chaîne · 10:35")])
+        XCTAssertEqual(hits[0].url.absoluteString, "https://www.youtube.com/channel/UC1")
+        XCTAssertEqual(try Suggestions.hits(channels: channels, videos: videos, for: "recette").map(\.kind), [.video], "pas de chaîne sans rapport")
+    }
+
+    /// Sans réaction du site, la page doit être chargée normalement.
+    @MainActor func testNavigateReportsReaction() async throws {
+        for (html, expected) in [("<p>", false), ("<ytd-app></ytd-app>", false),
+                                 ("<ytd-app></ytd-app><script>document.querySelector('ytd-app').addEventListener('yt-navigate', e => { if (e.detail.endpoint.x) dispatchEvent(new Event('yt-navigate-start')) })</script>", true)] {
+            let w = WKWebView()
+            w.loadHTMLString(html, baseURL: URL(string: "https://exemple.fr"))
+            while w.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+            let r = try await w.callAsyncJavaScript(SiteBrowser.navigate, arguments: ["endpoint": ["x": 1]], contentWorld: .page) as? Bool
+            XCTAssertEqual(r, expected, html)
+        }
+    }
+
     func testUpdateOncePerDay() {
         let now = Date.now
         XCTAssertTrue(Downloader.updateIsDue(last: nil, now: now))

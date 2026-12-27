@@ -144,6 +144,18 @@ final class Library {
         if let video { path[path.count - 1] = .video(video) } else { path.removeLast() }
     }
 
+    func suggest(_ q: String) async throws -> [Hit] {
+        guard demo else { return try await Suggestions.find(q) }
+        return channels.filter { $0.title.localizedCaseInsensitiveContains(q) }.map { Hit(kind: .channel, id: $0.id, title: $0.title, detail: "Chaîne") }
+            + Demo.videos(.search(q)).map { Hit(kind: .video, id: $0.id, title: $0.title, detail: "\($0.channelTitle) · \($0.badge)", image: $0.thumbnail) }
+    }
+
+    func open(_ h: Hit) async {
+        if h.kind == .channel { place = .channel(Channel(id: h.id, title: h.title, thumbnail: h.image)); path = []; return }
+        let video = demo ? Demo.all.first { $0.id == h.id } : try? await api.video(h.id)
+        if let video { path = [.video(video)] } else { place = .search(h.title); path = [] }
+    }
+
     func isLiked(_ v: Video) async -> Bool { demo ? false : (try? await api.isLiked(v.id)) ?? false }
 
     func setLiked(_ v: Video, _ on: Bool) async throws {
