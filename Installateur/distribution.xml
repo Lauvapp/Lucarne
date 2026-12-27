@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Lucarne</title>
+  <options customize="always" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_localSystem="true"/>
+  <volume-check><allowed-os-versions><os-version min="26.0"/></allowed-os-versions></volume-check>
+  <script>function brew() { return system.files.fileExistsAtPath('/opt/homebrew/bin/brew'); }</script>
+  <choices-outline>
+    <line choice="app"/>
+    <line choice="sponsorblock"/>
+    <line choice="outils"/>
+  </choices-outline>
+  <choice id="app" title="Lucarne" description="L'application, dans le dossier Applications." enabled="false" selected="true">
+    <pkg-ref id="fr.lucarne.app"/>
+  </choice>
+  <choice id="sponsorblock" title="Extension SponsorBlock" description="Passe les sponsors dans les vidéos. Extension libre (GPL-3.0) de sponsor.ajay.app.">
+    <pkg-ref id="fr.lucarne.sponsorblock"/>
+  </choice>
+  <choice id="outils" title="yt-dlp et ffmpeg" description="Nécessaires au bouton Télécharger. Installés depuis Internet avec Homebrew, en quelques minutes. Si la case est grisée, installe d'abord Homebrew : brew.sh"
+          start_enabled="brew()" start_selected="brew()">
+    <pkg-ref id="fr.lucarne.outils"/>
+  </choice>
+  <pkg-ref id="fr.lucarne.app">app.pkg</pkg-ref>
+  <pkg-ref id="fr.lucarne.sponsorblock">sponsorblock.pkg</pkg-ref>
+  <pkg-ref id="fr.lucarne.outils">outils.pkg</pkg-ref>
+</installer-gui-script>

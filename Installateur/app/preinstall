@@ -1,0 +1,3 @@
+#!/bin/bash
+# Case SponsorBlock décochée : l'ancienne copie s'en va. Cochée : l'installateur la remet juste après.
+rm -f "/Library/Application Support/Lucarne/SponsorBlockExtension.zip"

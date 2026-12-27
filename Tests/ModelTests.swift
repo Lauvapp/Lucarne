@@ -1,0 +1,136 @@
+import WebKit
+import XCTest
+@testable import Lucarne
+
+final class ModelTests: XCTestCase {
+    func video(_ duration: Int, ratio: Double?, title: String = "Titre", live: String = "none") -> Video {
+        Video(id: "x", title: title, channelID: "UCx", channelTitle: "c", published: .now, duration: duration, aspectRatio: ratio, live: live)
+    }
+
+    func testShorts() {
+        XCTAssertTrue(video(45, ratio: 9 / 16).isShort)
+        XCTAssertTrue(video(180, ratio: 1).isShort)
+        XCTAssertTrue(video(50, ratio: 16 / 9, title: "Drôle #Shorts").isShort)
+        XCTAssertTrue(video(90, ratio: nil).isShort)
+        XCTAssertFalse(video(90, ratio: 16 / 9).isShort, "une vraie vidéo courte horizontale reste")
+        XCTAssertFalse(video(181, ratio: 9 / 16).isShort)
+        XCTAssertFalse(video(0, ratio: nil, live: "live").isShort)
+    }
+
+    func testDurations() {
+        XCTAssertEqual(parseDuration("PT1H2M3S"), 3723)
+        XCTAssertEqual(parseDuration("P1DT1S"), 86_401)
+        XCTAssertEqual(parseDuration("P0D"), 0)
+        XCTAssertEqual(Video.clock(3723), "1:02:03")
+        XCTAssertEqual(Video.clock(65), "1:05")
+    }
+
+    func testVideoDecoding() throws {
+        let json = #"{"items":[{"id":"abc","snippet":{"title":"T","description":"","channelId":"UC1","channelTitle":"C","publishedAt":"2026-01-02T03:04:05Z","thumbnails":{"medium":{"url":"https://i.ytimg.com/a.jpg"}}},"contentDetails":{"duration":"PT30S"},"player":{"embedHtml":"","embedWidth":"405","embedHeight":"720"}}]}"#
+        let page = try JSONDecoder().decode(Page<VideoItem>.self, from: Data(json.utf8))
+        let v = try XCTUnwrap(page.items?.first?.video)
+        XCTAssertEqual(v.duration, 30)
+        XCTAssertTrue(v.isShort)
+    }
+
+    func testOAuth() throws {
+        // Exemple officiel de la RFC 7636
+        XCTAssertEqual(OAuth.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        XCTAssertEqual(OAuth.scheme(clientID: "12-ab.apps.googleusercontent.com"), "com.googleusercontent.apps.12-ab")
+        XCTAssertNil(OAuth.scheme(clientID: "n'importe quoi"))
+        let ok = URL(string: "a:/oauth2redirect?state=s&code=4%2Fx")!
+        XCTAssertEqual(try OAuth.code(from: ok, state: "s"), "4/x")
+        XCTAssertThrowsError(try OAuth.code(from: ok, state: "autre"))
+        XCTAssertEqual(String(data: OAuth.form(["code": "4/x+y&z"]), encoding: .utf8), "code=4%2Fx%2By%26z")
+    }
+
+    func testUploadsPlaylist() {
+        XCTAssertEqual(YouTubeAPI.uploads("UCabc", longOnly: true), "UULFabc")
+        XCTAssertEqual(YouTubeAPI.uploads("UCabc", longOnly: false), "UUabc")
+    }
+
+    func testSite() {
+        for s in SiteSection.allCases { XCTAssertEqual(SiteSection(url: s.url), s) }
+        XCTAssertNil(SiteSection(url: URL(string: "https://www.youtube.com/watch?v=abc")))
+        XCTAssertNil(SiteSection(url: URL(string: "https://exemple.fr/")))
+        XCTAssertEqual(SiteBrowser.clean("(3) Ma vidéo - YouTube"), "Ma vidéo")
+        XCTAssertEqual(SiteBrowser.clean("YouTube"), "YouTube")
+    }
+
+    /// L'extension fournie se charge et ne demande que YouTube et son propre service.
+    @MainActor func testSponsorBlock() async throws {
+        let ext = try await WKWebExtension(resourceBaseURL: XCTUnwrap(SponsorBlock.archive))
+        XCTAssertEqual(ext.errors.map(\.localizedDescription), [])
+        XCTAssertEqual(Set(ext.allRequestedMatchPatterns.map(\.string)),
+                       ["https://*.youtube.com/*", "https://www.youtube-nocookie.com/embed/*", "https://sponsor.ajay.app/*"])
+    }
+
+    func testDownload() throws {
+        let json = #"{"id":"aqz-KE-bpKQ","title":"T","live_status":"not_live","formats":[{"height":27,"vcodec":"none"},{"height":720,"vcodec":"avc1"},{"height":1080,"vcodec":"avc1","format_note":"1080p60"},{"height":1920,"vcodec":"vp9","format_note":"1080p"},{"vcodec":"none"}]}"#
+        XCTAssertEqual(try Downloader.info(Data(json.utf8)).qualities.map(\.label), ["1080p", "1080p", "720p"])
+        XCTAssertThrowsError(try Downloader.info(Data(json.replacingOccurrences(of: "not_live", with: "is_live").utf8)))
+        XCTAssertEqual(Downloader.step("LUC|avc1.64|  45.3%"), "Vidéo 45 %")
+        XCTAssertEqual(Downloader.step("LUC|none|100.0%"), "Audio 100 %")
+        XCTAssertEqual(Downloader.step("LUCPP|started"), "Finalisation…")
+        XCTAssertNil(Downloader.step("LUC|none|Unknown"))
+    }
+
+    func testUpdateOncePerDay() {
+        let now = Date.now
+        XCTAssertTrue(Downloader.updateIsDue(last: nil, now: now))
+        XCTAssertFalse(Downloader.updateIsDue(last: now.addingTimeInterval(-3600), now: now))
+        XCTAssertTrue(Downloader.updateIsDue(last: now.addingTimeInterval(-86_400), now: now))
+    }
+
+    /// L'identifiant vient d'une page web : rien d'autre qu'un identifiant de vidéo ne doit atteindre yt-dlp.
+    @MainActor func testDownloadID() {
+        let d = Downloader()
+        for bad in ["", "--exec=ls", "abc", "aqz-KE-bpKQ&x=1", "../../../etc"] { d.open(bad); XCTAssertEqual(d.state, .idle, bad); XCTAssertFalse(d.shown) }
+    }
+
+    /// Changer de page ne doit pas réafficher un résultat déjà vu.
+    @MainActor func testDownloadResultShownOnce() {
+        let b = SiteBrowser()
+        b.downloader.finish(.done(URL(fileURLWithPath: "/tmp/x.mp3")))
+        XCTAssertTrue(b.downloader.shown)
+        b.downloader.shown = false
+        b.webView(b.webView, didFinish: nil)
+        XCTAssertFalse(b.downloader.shown)
+    }
+
+    func testStartPage() {
+        let d = UserDefaults.standard, old = d.string(forKey: "start")
+        defer { d.set(old, forKey: "start") }
+        d.removeObject(forKey: "start"); XCTAssertEqual(SiteSection.start, .home)
+        d.set("history", forKey: "start"); XCTAssertEqual(SiteSection.start, .history)
+        d.set("inconnu", forKey: "start"); XCTAssertEqual(SiteSection.start, .home)
+    }
+
+    @MainActor func testPictureInPicture() {
+        let p = SiteBrowser().webView.configuration.preferences
+        XCTAssertEqual(p.value(forKey: "allowsPictureInPictureMediaPlayback") as? Bool, true)
+    }
+
+    /// Le vrai script, dans une fausse page YouTube.
+    @MainActor func testTools() async throws {
+        final class Sink: NSObject, WKScriptMessageHandler { func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {} }
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .nonPersistent()
+        c.userContentController.addUserScript(WKUserScript(source: SiteBrowser.tools, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        c.userContentController.add(Sink(), contentWorld: .defaultClient, name: "lucarne")
+        let w = WKWebView(frame: .init(x: 0, y: 0, width: 800, height: 600), configuration: c)
+        w.loadHTMLString("<ytd-watch-flexy><div id=movie_player><video></video></div><div id=below></div></ytd-watch-flexy>",
+                         baseURL: URL(string: "https://www.youtube.com/watch?v=abc"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        let r = try await w.callAsyncJavaScript("""
+        const v = document.querySelector('video'), out = {};
+        place(); setRate(1.5);
+        out.buttons = document.querySelectorAll('#below #lucarne-bar button').length; out.rate = v.playbackRate;
+        out.pip = !!v.webkitSupportsPresentationMode?.('picture-in-picture');
+        return out;
+        """, contentWorld: .defaultClient) as? [String: Any]
+        print("OUTILS", r ?? [:])
+        let n = try XCTUnwrap(r as? [String: Double])
+        XCTAssertGreaterThanOrEqual(n["buttons"] ?? 0, 6); XCTAssertEqual(n["rate"], 1.5)
+    }
+}
