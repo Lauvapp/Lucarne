@@ -17,6 +17,9 @@ Il faut un Mac sous macOS 26 ou plus récent.
 
 Pour changer d'avis sur SponsorBlock, relance l'installateur et coche ou décoche la case.
 
+**Mises à jour** : Lucarne cherche une nouvelle version sur GitHub au lancement, puis une fois par jour. Un bandeau la propose ; clique sur
+**Installer**, puis suis l'installateur et rouvre l'app.
+
 Pour fabriquer `Lucarne.pkg` depuis le code, avec Xcode 26 ou plus récent : `./installateur.sh`
 
 ## Utiliser l'app

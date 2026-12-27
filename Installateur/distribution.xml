@@ -4,7 +4,11 @@
   <options customize="always" require-scripts="false" hostArchitectures="arm64,x86_64"/>
   <domains enable_localSystem="true"/>
   <volume-check><allowed-os-versions><os-version min="26.0"/></allowed-os-versions></volume-check>
-  <script>function brew() { return system.files.fileExistsAtPath('/opt/homebrew/bin/brew'); }</script>
+  <script>function brew() { return system.files.fileExistsAtPath('/opt/homebrew/bin/brew'); }
+    // Mise à jour : les cases gardent le choix précédent.
+    function tools() { return brew() &amp;&amp; (!system.files.fileExistsAtPath('/Applications/Lucarne.app') || system.files.fileExistsAtPath('/opt/homebrew/bin/yt-dlp')); }
+    function sponsors() { return !system.files.fileExistsAtPath('/Applications/Lucarne.app') || system.files.fileExistsAtPath('/Library/Application Support/Lucarne/SponsorBlockExtension.zip')
+      || system.files.fileExistsAtPath('/Applications/Lucarne.app/Contents/Resources/SponsorBlockExtension.zip'); }</script>
   <choices-outline>
     <line choice="app"/>
     <line choice="sponsorblock"/>
@@ -13,11 +17,12 @@
   <choice id="app" title="Lucarne" description="L'application, dans le dossier Applications." enabled="false" selected="true">
     <pkg-ref id="fr.lucarne.app"/>
   </choice>
-  <choice id="sponsorblock" title="Extension SponsorBlock" description="Passe les sponsors dans les vidéos. Extension libre (GPL-3.0) de sponsor.ajay.app.">
+  <choice id="sponsorblock" title="Extension SponsorBlock" description="Passe les sponsors dans les vidéos. Extension libre (GPL-3.0) de sponsor.ajay.app."
+          start_selected="sponsors()">
     <pkg-ref id="fr.lucarne.sponsorblock"/>
   </choice>
   <choice id="outils" title="yt-dlp et ffmpeg" description="Nécessaires au bouton Télécharger. Installés depuis Internet avec Homebrew, en quelques minutes. Si la case est grisée, installe d'abord Homebrew : brew.sh"
-          start_enabled="brew()" start_selected="brew()">
+          start_enabled="brew()" start_selected="tools()">
     <pkg-ref id="fr.lucarne.outils"/>
   </choice>
   <pkg-ref id="fr.lucarne.app">app.pkg</pkg-ref>

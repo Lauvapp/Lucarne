@@ -5,10 +5,12 @@ cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-version=1.1
+version=1.2
 
+# Sans les infos de débogage, qui contiennent les chemins de ce Mac.
 xcodebuild -quiet -project Lucarne.xcodeproj -target Lucarne -configuration Release \
-  SYMROOT="$tmp/build" OBJROOT="$tmp/obj" build
+  SYMROOT="$tmp/build" OBJROOT="$tmp/obj" \
+  DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=debugging build
 
 # L'extension sort de l'app pour être installée à part, donc l'app est signée de nouveau.
 mkdir -p "$tmp/app" "$tmp/ext" "$tmp/pkg"

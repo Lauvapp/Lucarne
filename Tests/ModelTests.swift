@@ -98,6 +98,23 @@ final class ModelTests: XCTestCase {
         }
     }
 
+    func testUpdate() throws {
+        func release(_ tag: String, url: String, digest: String = #""sha256:ab""#) throws -> Release {
+            try JSONDecoder().decode(Release.self, from: Data(#"{"tag_name":"\#(tag)","assets":[{"name":"autre.zip","browser_download_url":"https://github.com/x","digest":null},{"name":"Lucarne.pkg","browser_download_url":"\#(url)","digest":\#(digest)}]}"#.utf8))
+        }
+        let good = "https://github.com/Lauvapp/Lucarne/releases/download/v1.10/Lucarne.pkg"
+        let r = try release("v1.10", url: good)
+        XCTAssertTrue(r.isNewer(than: "1.9"))
+        XCTAssertFalse(r.isNewer(than: "1.10"))
+        XCTAssertFalse(r.isNewer(than: "2.0"))
+        XCTAssertEqual(r.installer(for: "Lucarne")?.sha256, "ab")
+        XCTAssertNil(try release("v2", url: "https://exemple.fr/Lucarne.pkg").installer(for: "Lucarne"), "un fichier venu d'ailleurs est refusé")
+        XCTAssertNil(try release("v2", url: good, digest: "null").installer(for: "Lucarne"), "sans empreinte, rien n'est installé")
+        XCTAssertTrue(Updater.matches(Data("abc".utf8), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+        XCTAssertFalse(Updater.matches(Data("abd".utf8), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+        XCTAssertEqual(Updater.app, "Lucarne")
+    }
+
     func testUpdateOncePerDay() {
         let now = Date.now
         XCTAssertTrue(Downloader.updateIsDue(last: nil, now: now))

@@ -14,6 +14,7 @@ final class Downloader {
     struct Failure: LocalizedError { let errorDescription: String? }
 
     private(set) var state = State.idle { didSet { changed() } }
+    var isRunning: Bool { if case .running = state { true } else { false } }
     var shown = false
     /// Appelé à chaque étape, pour mettre à jour le bouton de la page.
     @ObservationIgnored var changed: () -> Void = {}

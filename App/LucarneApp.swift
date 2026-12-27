@@ -4,18 +4,23 @@ import SwiftUI
 @main
 struct LucarneApp: App {
     @State private var library = Library()
+    @State private var updater = Updater()
 
     var body: some Scene {
         Window("Lucarne", id: "main") {
-            Group {
+            VStack(spacing: 0) {
+                Group {
                 if library.usesAPI { MainView() }
                 else if let browser = library.browser { SiteMainView(browser: browser) }
                 else if library.checkedSite { WelcomeView() }
                 else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                }
+                UpdateBanner(updater: updater, blocked: library.browser?.downloader.isRunning == true)
             }
             .environment(library)
             .task { await library.restoreSite() }
             .task { await Downloader.keepToolUpdated() }
+            .task { await updater.run() }
             .tint(.brand)
             .frame(minWidth: 760, minHeight: 500)
         }
