@@ -4,6 +4,9 @@ YouTube dans une vraie app Mac (macOS 26 ou plus récent), sans les Shorts ni le
 
 Projet personnel, sans lien avec YouTube ni Google.
 
+Le code de Lucarne a été entièrement écrit par [Claude](https://claude.com/claude-code), l'IA d'Anthropic, à la demande de Lauvapp.
+SponsorBlock, yt-dlp et ffmpeg sont des projets séparés, faits par leurs auteurs.
+
 ## Installer
 
 Il faut un Mac sous macOS 26 ou plus récent.
