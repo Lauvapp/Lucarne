@@ -50,6 +50,8 @@ struct WatchView: View {
         .modifier(PageBackground())
         .navigationTitle(video.title)
         .task { liked = await library.isLiked(video) }
+        // Les liens de la description.
+        .environment(\.openURL, OpenURLAction { PageDialogs.open($0); return .handled })
     }
 
     private var likeButton: some View {
@@ -99,7 +101,7 @@ struct Player: NSViewRepresentable {
     """
 
     static func videoID(_ url: URL?) -> String? {
-        guard let url, url.host()?.hasSuffix("youtube.com") == true, url.path() == "/watch" else { return nil }
+        guard let url, let host = url.host(), SiteBrowser.isYouTube(host), url.path() == "/watch" else { return nil }
         return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
     }
 
@@ -117,7 +119,7 @@ struct Player: NSViewRepresentable {
             (m.webView as? PlayerWebView)?.dialogOpen = m.body as? Bool ?? false
         }
         func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = a.request.url, ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
+            if let url = a.request.url { PageDialogs.open(url, over: w.window) }
             return nil
         }
     }
@@ -128,6 +130,7 @@ struct Player: NSViewRepresentable {
         let c = WKWebViewConfiguration()
         c.mediaTypesRequiringUserActionForPlayback = []
         c.preferences.isElementFullscreenEnabled = true
+        c.preferences.javaScriptCanOpenWindowsAutomatically = false
         c.preferences.enablePictureInPicture()
         // Sans version de Safari, YouTube croit à un navigateur trop ancien.
         c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"

@@ -228,4 +228,107 @@ final class ModelTests: XCTestCase {
         let n = try XCTUnwrap(r as? [String: Double])
         XCTAssertGreaterThanOrEqual(n["buttons"] ?? 0, 6); XCTAssertEqual(n["rate"], 1.5)
     }
+
+    func testDownloadErrors() {
+        let account = "sans compte"
+        XCTAssertTrue(Downloader.explain("ERROR: [youtube] abc: Private video. Sign in if you've been granted access").contains(account))
+        XCTAssertTrue(Downloader.explain("ERROR: [youtube] abc: This video is not available").contains(account))
+        XCTAssertFalse(Downloader.explain("ERROR: [youtube] abc: Requested format is not available. Use --list-formats").contains(account))
+        XCTAssertFalse(Downloader.explain("ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies").contains(account))
+        XCTAssertNil(Downloader.step("LUC|none|nan%"))
+    }
+
+    /// Hors de YouTube et de Google, une page s'ouvre dans le navigateur, qui montre son adresse.
+    func testGoogleHosts() {
+        for h in ["youtube.com", "www.youtube.com", "consent.youtube.com", "accounts.google.com", "accounts.google.fr", "accounts.google.co.uk", "accounts.google.com.br"] {
+            XCTAssertTrue(SiteBrowser.isGoogle(h), h)
+        }
+        for h in ["evilyoutube.com", "youtube.com.exemple.fr", "google.exemple.fr", "accounts-google.com", "google.xyz", "exemple.fr"] {
+            XCTAssertFalse(SiteBrowser.isGoogle(h), h)
+        }
+        XCTAssertNil(Player.videoID(URL(string: "https://evilyoutube.com/watch?v=abc")))
+    }
+
+    /// Une page ne peut pas emmener l'app sur un autre site : l'adresse est montrée, et rien ne s'ouvre sans accord.
+    @MainActor func testPageCannotLeaveYouTube() async throws {
+        let b = SiteBrowser(), web = b.webView, launch = PageDialogs.launch
+        var opened: [String] = []
+        PageDialogs.launch = { opened.append($0.absoluteString) }
+        defer { PageDialogs.launch = launch }
+        XCTAssertFalse(web.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 700, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = web; window.orderFront(nil)
+        defer { window.close() }
+        web.loadHTMLString("<p>ok", baseURL: URL(string: "https://www.youtube.com/watch?v=abc"))
+        while web.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
+        for (answer, expected) in [(NSApplication.ModalResponse.alertSecondButtonReturn, []), (.alertFirstButtonReturn, ["https://exemple.invalid/faux"])] {
+            _ = try await web.evaluateJavaScript("location.href = 'https://exemple.invalid/faux'; 1")
+            for _ in 0..<200 where window.attachedSheet == nil { try await Task.sleep(for: .milliseconds(20)) }
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let shown = texts(try XCTUnwrap(sheet.contentView)).joined(separator: "\n")
+            XCTAssertTrue(shown.contains("Ouvrir exemple.invalid dans "), shown)
+            XCTAssertTrue(shown.contains("https://exemple.invalid/faux"), shown)
+            XCTAssertEqual(opened, [], "rien ne s'ouvre avant la réponse")
+            window.endSheet(sheet, returnCode: answer)
+            for _ in 0..<50 where window.attachedSheet != nil || opened != expected { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(opened, expected)
+        }
+        XCTAssertEqual(web.url?.host(), "www.youtube.com")
+        // Un Short demandé par une page est refusé sans toucher à la page en cours.
+        _ = try await web.evaluateJavaScript("location.href = 'https://www.youtube.com/shorts/abc'; 1")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(web.url?.absoluteString, "https://www.youtube.com/watch?v=abc")
+        XCTAssertNil(b.failure)
+    }
+
+    /// La vitesse gardée s'applique à chaque nouvelle vidéo, sans écraser un choix fait ensuite dans le menu de YouTube.
+    @MainActor func testSavedRateRespectsYouTubeMenu() async throws {
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .nonPersistent()
+        c.userContentController.addUserScript(WKUserScript(source: SiteBrowser.tools, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        let w = WKWebView(frame: .zero, configuration: c)
+        w.loadHTMLString("<div id=movie_player><video></video></div>", baseURL: URL(string: "https://www.youtube.com/watch?v=abc"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        let r = try await w.callAsyncJavaScript("""
+        const v = document.querySelector('video'), p = document.querySelector('#movie_player'), out = [];
+        const play = () => { v.dispatchEvent(new Event('playing')); out.push(v.playbackRate); };
+        localStorage.setItem('lucarne-rate', 1.5);
+        play();                                    // première lecture
+        v.playbackRate = 1; play();                // 1× choisi chez YouTube, puis pause et reprise
+        p.classList.add('ad-showing'); play();     // pub
+        p.classList.remove('ad-showing'); play();  // retour à la vidéo
+        v.playbackRate = 1; history.pushState({}, '', '/watch?v=def'); play();
+        return out;
+        """, contentWorld: .defaultClient) as? [Double]
+        XCTAssertEqual(r, [1.5, 1, 1, 1.5, 1.5])
+    }
+
+    /// Sans ces fenêtres, « Réinitialiser », l'envoi d'un segment et l'export ne font rien dans SponsorBlock.
+    @MainActor func testPageDialogs() async throws {
+        XCTAssertTrue(SiteBrowser().webView.uiDelegate is PageDialogs)
+        let d = PageDialogs(), sponsorBlock = SponsorBlock(), w = WKWebView(frame: .init(x: 0, y: 0, width: 400, height: 300))
+        XCTAssertTrue(d.responds(to: Selector(("webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"))))
+        w.uiDelegate = d; w.navigationDelegate = sponsorBlock
+        let window = NSWindow(contentRect: w.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = w; window.orderFront(nil)
+        defer { window.close() }
+        w.loadHTMLString("<p>", baseURL: nil)
+        while w.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        for (answer, expected) in [(NSApplication.ModalResponse.alertFirstButtonReturn, true), (.alertSecondButtonReturn, false)] {
+            async let r = w.callAsyncJavaScript("return confirm('Sûr ?')", contentWorld: .page) as? Bool
+            for _ in 0..<200 where window.attachedSheet == nil { try await Task.sleep(for: .milliseconds(20)) }
+            window.endSheet(try XCTUnwrap(window.attachedSheet), returnCode: answer)
+            let got = try await r
+            XCTAssertEqual(got, expected)
+        }
+        _ = try await w.evaluateJavaScript("const a = document.createElement('a'); a.href = 'data:text/json,{}'; a.download = 'reglages.json'; document.body.append(a); a.click(); 1")
+        var panel: NSSavePanel?
+        for _ in 0..<200 where panel == nil {
+            try await Task.sleep(for: .milliseconds(20))
+            panel = NSApp.windows.lazy.compactMap { $0 as? NSSavePanel }.first { $0.isVisible }
+        }
+        XCTAssertEqual(try XCTUnwrap(panel).nameFieldStringValue, "reglages.json")
+        panel?.cancel(nil)
+    }
 }

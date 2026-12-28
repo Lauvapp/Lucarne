@@ -2,6 +2,8 @@
 # Homebrew refuse root : il est lancé au nom de la personne connectée.
 cd /
 user=$(stat -f %Su /dev/console)
+# Personne de connecté : brew, que l'utilisateur peut modifier, ne doit pas tourner en root.
+[ "$user" = root ] && exit 0
 as_user() { launchctl asuser "$(id -u "$user")" sudo -H -u "$user" "$@"; }
 if ! as_user /opt/homebrew/bin/brew install yt-dlp ffmpeg; then
   as_user osascript -e 'display dialog "Lucarne est installée, mais pas yt-dlp et ffmpeg. Dans le Terminal : brew install yt-dlp ffmpeg" with title "Lucarne" buttons {"OK"} default button 1 giving up after 60' || true

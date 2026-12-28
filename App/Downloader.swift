@@ -137,7 +137,8 @@ final class Downloader {
     }
 
     nonisolated static func explain(_ e: String) -> String {
-        if e.contains("Private video") || e.contains("members-only") || e.contains("Sign in") || e.contains("not available") {
+        if e.contains("not a bot") { return "YouTube refuse les téléchargements pour le moment. Réessaie plus tard." }
+        if e.contains("Private video") || e.contains("members-only") || e.contains("Sign in") || (e.contains("not available") && !e.contains("format is not available")) {
             return "Cette vidéo n'est pas accessible sans compte (privée, réservée ou limitée)."
         }
         let detail = e.replacingOccurrences(of: #"^ERROR:\s*(\[[^\]]*\]\s*)?"#, with: "", options: .regularExpression)
@@ -181,7 +182,7 @@ final class Downloader {
     nonisolated static func step(_ line: String) -> String? {
         if line.hasPrefix("LUCPP") { return "Finalisation…" }
         let f = line.split(separator: "|")
-        guard f.count == 3, f[0] == "LUC", let p = Double(f[2].trimmingCharacters(in: .whitespaces).dropLast()) else { return nil }
+        guard f.count == 3, f[0] == "LUC", let p = Double(f[2].trimmingCharacters(in: .whitespaces).dropLast()), p.isFinite else { return nil }
         return "\(f[1] == "none" ? "Audio" : "Vidéo") \(Int(p)) %"
     }
 }

@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-version=1.4.1
+version=1.4.2
 
 # Sans les infos de débogage, qui contiennent les chemins de ce Mac.
 xcodebuild -quiet -project Lucarne.xcodeproj -target Lucarne -configuration Release \
@@ -17,7 +17,8 @@ mkdir -p "$tmp/app" "$tmp/ext" "$tmp/pkg"
 ditto "$tmp/build/Release/Lucarne.app" "$tmp/app/Lucarne.app"
 mv "$tmp/app/Lucarne.app/Contents/Resources/SponsorBlockExtension.zip" "$tmp/ext/"
 cp LICENSE-SponsorBlock.txt "$tmp/ext/"
-codesign --force --sign - "$tmp/app/Lucarne.app"
+# runtime : une autre app ne peut pas injecter de code dans Lucarne pour lire la session.
+codesign --force --options runtime --sign - "$tmp/app/Lucarne.app"
 codesign --verify --deep --strict "$tmp/app/Lucarne.app"
 
 # Sans ça, macOS mettrait à jour une autre copie de Lucarne au lieu de celle d'Applications.

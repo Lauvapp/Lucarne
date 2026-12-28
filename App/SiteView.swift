@@ -62,7 +62,7 @@ enum SiteSection: String, CaseIterable, Identifiable {
 
 /// Le site YouTube, avec la session de l'utilisateur, sans son en-tête, son menu, les Shorts ni les posts.
 @MainActor @Observable
-final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class SiteBrowser: PageDialogs, WKNavigationDelegate, WKScriptMessageHandler {
     private(set) var title = "YouTube"
     private(set) var section: SiteSection?
     /// Le texte cherché, sur une page de résultats.
@@ -113,6 +113,8 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         let c = WKWebViewConfiguration()
         c.mediaTypesRequiringUserActionForPlayback = []
         c.preferences.isElementFullscreenEnabled = true
+        // Sur Mac, une page (ou une pub) pourrait sinon ouvrir le navigateur sans clic.
+        c.preferences.javaScriptCanOpenWindowsAutomatically = false
         c.preferences.enablePictureInPicture()
         c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         c.userContentController.addUserScript(WKUserScript(source: """
@@ -161,7 +163,7 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         document.documentElement?.toggleAttribute('data-lucarne-notools', \(off("showTools")));
         """, completionHandler: nil)
     }
-    func webView(_ w: WKWebView, didCommit navigation: WKNavigation!) { applySettings() }
+    func webView(_ w: WKWebView, didCommit navigation: WKNavigation!) { failure = nil; applySettings() }
     func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { applySettings(); showDownload() }
 
     private func update() {
@@ -173,7 +175,9 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         searched = Self.searched(webView.url)
         canGoBack = webView.canGoBack
         loading = webView.isLoading
-        title = section?.title ?? Self.clean(webView.title ?? "")
+        // Hors de YouTube (connexion Google…), l'adresse réelle : c'est là qu'on tape un mot de passe.
+        let host = webView.url?.host() ?? "www.youtube.com"
+        title = section?.title ?? (Self.isYouTube(host) ? Self.clean(webView.title ?? "") : host)
     }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
@@ -233,7 +237,7 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         go(c.url!, "SEARCH", ["searchEndpoint": ["query": q]])
     }
-    func back() { webView.goBack() }
+    func back() { failure = nil; webView.goBack() }
     func reload() { failure = nil; if webView.url == nil { open(.start) } else { webView.reload() } }
     func stop() {
         sponsorBlock.unload()
@@ -269,15 +273,22 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         Task { await ready?.value; webView.load(URLRequest(url: u)) }
     }
 
-    private static func isGoogle(_ h: String) -> Bool {
-        ["youtube.com", "google.com", "google.fr"].contains { h == $0 || h.hasSuffix("." + $0) }
+    nonisolated static func isYouTube(_ h: String) -> Bool { h == "youtube.com" || h.hasSuffix(".youtube.com") }
+    /// La connexion passe par le Google du pays : google.fr, google.co.uk, google.com.br…
+    nonisolated static func isGoogle(_ h: String) -> Bool {
+        isYouTube(h) || h.range(of: #"^(.+\.)?google\.(com|[a-z]{2}|com?\.[a-z]{2})$"#, options: .regularExpression) != nil
     }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard a.targetFrame?.isMainFrame == true, let url = a.request.url, let host = url.host() else { return .allow }
-        if a.navigationType == .linkActivated, !Self.isGoogle(host) { external(url); return .cancel }
+        guard a.targetFrame?.isMainFrame == true, let url = a.request.url else { return .allow }
+        if url.scheme == "mailto" { Self.open(url); return .cancel }
+        guard let host = url.host() else { return .allow }
+        // Lien, redirection ou script : l'app n'affiche pas l'adresse, un autre site pourrait se faire passer pour YouTube.
+        if !Self.isGoogle(host) { Self.open(url, over: w.window); return .cancel }
+        // Refusée avant de charger, la page en cours reste en place.
+        if Self.isHidden(url), w.url != nil { return .cancel }
         // Même parade que dans SiteLogin : sinon macOS peut confier la page à l'app web « YouTube ».
-        if a.request.httpMethod == "GET", host.hasSuffix("youtube.com"), host != w.url?.host(), url != reissued {
+        if a.request.httpMethod == "GET", Self.isYouTube(host), host != w.url?.host(), url != reissued {
             reissued = url
             let request = a.request
             Task { w.load(request) }
@@ -292,17 +303,13 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         failure = error.localizedDescription
     }
 
-    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    override func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let url = a.request.url else { return nil }
         if url.path() == "/redirect", let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value,
-           let target = URL(string: q) { external(target) }
+           let target = URL(string: q) { Self.open(target, over: w.window) }
         else if let h = url.host(), Self.isGoogle(h) { w.load(a.request) }
-        else { external(url) }
+        else { Self.open(url, over: w.window) }
         return nil
-    }
-
-    private func external(_ url: URL) {
-        if ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
     }
 }
 

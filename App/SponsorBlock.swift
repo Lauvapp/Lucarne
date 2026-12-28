@@ -4,7 +4,7 @@ import WebKit
 /// La vraie extension SponsorBlock pour Safari, telle que publiée par son auteur (GPL-3.0) :
 /// https://github.com/ajayyy/SponsorBlock/releases. Pour la mettre à jour, remplacer SponsorBlockExtension.zip.
 @MainActor
-final class SponsorBlock: NSObject, WKWebExtensionControllerDelegate {
+final class SponsorBlock: NSObject, WKWebExtensionControllerDelegate, WKNavigationDelegate, WKDownloadDelegate {
     /// Dans l'app si elle est compilée avec Xcode ; à part, et seulement si la case est cochée, avec l'installateur.
     static let archive: URL? = Bundle.main.url(forResource: "SponsorBlockExtension", withExtension: "zip") ?? {
         let file = URL(fileURLWithPath: "/Library/Application Support/Lucarne/SponsorBlockExtension.zip")
@@ -16,6 +16,7 @@ final class SponsorBlock: NSObject, WKWebExtensionControllerDelegate {
     private var context: WKWebExtensionContext?
     private var window: PageWindow?
     private var settings: NSWindow?
+    private let dialogs = PageDialogs()
 
     func load(in webView: WKWebView) async throws {
         guard let archive = Self.archive else { return }
@@ -47,6 +48,8 @@ final class SponsorBlock: NSObject, WKWebExtensionControllerDelegate {
     private func show(_ url: URL) {
         guard let configuration = context?.webViewConfiguration else { return }
         let web = WKWebView(frame: .zero, configuration: configuration)
+        web.uiDelegate = dialogs
+        web.navigationDelegate = self
         let w = settings ?? NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled, .closable, .resizable, .miniaturizable],
                                      backing: .buffered, defer: true)
         if settings == nil { w.isReleasedWhenClosed = false; w.title = "Réglages de SponsorBlock"; w.center() }
@@ -54,6 +57,25 @@ final class SponsorBlock: NSObject, WKWebExtensionControllerDelegate {
         w.contentView = web
         web.load(URLRequest(url: url))
         w.makeKeyAndOrderFront(nil)
+    }
+
+    // Page des réglages : l'export est un téléchargement, et les sites s'ouvrent dans le navigateur.
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if a.shouldPerformDownload { return .download }
+        if a.navigationType == .linkActivated, let url = a.request.url, ["http", "https"].contains(url.scheme) { PageDialogs.open(url, over: w.window); return .cancel }
+        return .allow
+    }
+    func webView(_ w: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
+    func download(_ d: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedFilename
+        guard await panel.begin() == .OK, let url = panel.url else { return nil }
+        // Le remplacement est déjà confirmé par le panneau ; WebKit refuse d'écrire sur un fichier existant.
+        try? FileManager.default.removeItem(at: url)
+        return url
+    }
+    func download(_ d: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if (error as NSError).code != NSURLErrorCancelled { NSAlert(error: error).runModal() }
     }
 
     func webExtensionController(_ c: WKWebExtensionController, openWindowsFor x: WKWebExtensionContext) -> [any WKWebExtensionWindow] {
@@ -67,7 +89,7 @@ final class SponsorBlock: NSObject, WKWebExtensionControllerDelegate {
     func webExtensionController(_ c: WKWebExtensionController, openNewTabUsing t: WKWebExtension.TabConfiguration,
                                 for x: WKWebExtensionContext) async throws -> (any WKWebExtensionTab)? {
         guard let url = t.url else { return nil }
-        if ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
+        if ["http", "https"].contains(url.scheme) { PageDialogs.open(url) }
         else if url.path().contains("/options/") { show(url) }
         return nil
     }

@@ -54,7 +54,7 @@ private struct SiteLoginWeb: NSViewRepresentable {
         /// Un chargement demandé par l'app elle-même y échappe : on relance donc ces pages nous-mêmes.
         func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard a.targetFrame?.isMainFrame == true, a.request.httpMethod == "GET", let url = a.request.url,
-                  let host = url.host(), host == "youtube.com" || host.hasSuffix(".youtube.com"), url != reissued else { return .allow }
+                  let host = url.host(), SiteBrowser.isYouTube(host), url != reissued else { return .allow }
             reissued = url
             let request = a.request
             Task { w.load(request) }
@@ -68,6 +68,7 @@ private struct SiteLoginWeb: NSViewRepresentable {
         }
         func webView(_ w: WKWebView, didCommit navigation: WKNavigation!) {
             parent.host = w.url?.host() ?? ""
+            parent.failure = nil
         }
         func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) {
             guard w.url?.host() == "www.youtube.com" else { return }

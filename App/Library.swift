@@ -175,6 +175,8 @@ final class Library {
         channelTask?.cancel()
         listings = [:]; channels = []; playlists = []; path = []; place = .feed
         await account.signOut()
+        // Les réponses de l'API (abonnements, vidéos aimées) y restent sinon sur le disque.
+        URLCache.shared.removeAllCachedResponses()
         browser?.stop()
         browser = nil
         await SiteSession.signOut()

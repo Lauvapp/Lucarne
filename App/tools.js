@@ -103,7 +103,14 @@ if (location.hostname === 'www.youtube.com') {
   // Ces événements ne remontent pas dans la page : on les écoute à la descente.
   const onVideo = f => e => { if (e.target === video()) f(e.target); };
   document.addEventListener('ratechange', onVideo(refresh), true);
-  document.addEventListener('playing', onVideo(v => { if (!inAd() && savedRate() !== 1 && v.playbackRate === 1) v.playbackRate = savedRate(); }), true);
+  // Une fois par vidéo, et après une pub : ensuite, la vitesse choisie dans le menu de YouTube est respectée.
+  let rated;
+  document.addEventListener('playing', onVideo(v => {
+    if (inAd()) { rated = null; return; }
+    const now = pageID() + v.currentSrc;
+    if (rated !== now && v.playbackRate === 1) v.playbackRate = savedRate();
+    rated = now;
+  }), true);
   // Nouvelle vidéo : la colonne des suggestions repart du haut.
   document.addEventListener('yt-navigate-finish', () => document.querySelector('ytd-watch-flexy #secondary')?.scrollTo(0, 0));
   setInterval(place, 1000);

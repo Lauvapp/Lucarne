@@ -62,6 +62,7 @@ seule : il faut remplacer `App/SponsorBlockExtension.zip` puis refaire l'install
 
 - **Contenu.** Les boutons du haut et la recherche sont ceux du Mac ; les vidéos viennent des pages de
   youtube.com, avec ta session. Ce que tu regardes compte donc dans ton historique, et les pubs restent celles du site.
+- **Liens.** Avant d'ouvrir un autre site dans ton navigateur, Lucarne montre son adresse et demande ton accord.
 - **Shorts.** Tout ce qui mène à une page `/shorts/` est masqué, et une telle page est refermée. Un Short rangé dans une
   playlist ou l'historique comme une vidéo normale peut encore apparaître.
 - **Posts.** Les posts des chaînes (onglet Posts, anciennement Communauté) sont masqués partout, et leurs pages sont refermées.

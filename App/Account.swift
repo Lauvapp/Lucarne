@@ -130,6 +130,8 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
     }
 
     private func forget() {
+        // Une réponse encore attendue ne doit pas rendre un accès à ce compte.
+        refreshing?.cancel(); refreshing = nil
         try? Keychain.write(nil)
         refreshToken = nil; access = nil; isSignedIn = false
     }
