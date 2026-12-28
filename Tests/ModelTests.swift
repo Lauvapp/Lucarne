@@ -162,6 +162,32 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(active, "BODY")
     }
 
+    func testHiddenPages() {
+        for (path, hidden) in [("/shorts/abc", true), ("/post/Ugkx", true), ("/@MrBeast/posts", true), ("/channel/UC1/community", true),
+                               ("/", false), ("/@posts", false), ("/c/posts", false), ("/@MrBeast/videos", false), ("/watch?v=abc", false)] {
+            XCTAssertEqual(SiteBrowser.isHidden(URL(string: "https://www.youtube.com" + path)), hidden, path)
+        }
+    }
+
+    /// Les posts disparaissent avec leur bloc, pas les vidéos voisines.
+    @MainActor func testPostsAreHidden() async throws {
+        let w = SiteBrowser().webView
+        w.loadHTMLString("""
+        <ytd-shelf-renderer><ytd-post-renderer>p</ytd-post-renderer></ytd-shelf-renderer>
+        <ytd-rich-section-renderer><ytd-rich-item-renderer><ytd-post-renderer>p</ytd-post-renderer></ytd-rich-item-renderer></ytd-rich-section-renderer>
+        <ytd-backstage-post-thread-renderer>p</ytd-backstage-post-thread-renderer>
+        <yt-tab-shape tab-title="Posts">p</yt-tab-shape>
+        <ytd-shelf-renderer class="keep"><ytd-video-renderer>v</ytd-video-renderer></ytd-shelf-renderer>
+        <ytd-rich-item-renderer class="keep">v</ytd-rich-item-renderer>
+        <yt-tab-shape class="keep" tab-title="Vidéos">v</yt-tab-shape>
+        """, baseURL: URL(string: "https://www.youtube.com/"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        let wrong = try await w.evaluateJavaScript("""
+        [...document.body.children].filter(e => (getComputedStyle(e).display === 'none') === e.matches('.keep')).map(e => e.outerHTML).join()
+        """) as? String
+        XCTAssertEqual(wrong, "")
+    }
+
     /// Le vrai script, dans une fausse page YouTube.
     @MainActor func testTools() async throws {
         final class Sink: NSObject, WKScriptMessageHandler { func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {} }

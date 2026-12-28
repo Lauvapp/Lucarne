@@ -1,6 +1,6 @@
 # Lucarne
 
-YouTube dans une vraie app Mac (macOS 26 ou plus récent), sans les Shorts.
+YouTube dans une vraie app Mac (macOS 26 ou plus récent), sans les Shorts ni les posts des chaînes.
 
 Projet personnel, sans lien avec YouTube ni Google.
 
@@ -61,6 +61,7 @@ seule : il faut remplacer `App/SponsorBlockExtension.zip` puis refaire l'install
   youtube.com, avec ta session. Ce que tu regardes compte donc dans ton historique, et les pubs restent celles du site.
 - **Shorts.** Tout ce qui mène à une page `/shorts/` est masqué, et une telle page est refermée. Un Short rangé dans une
   playlist ou l'historique comme une vidéo normale peut encore apparaître.
+- **Posts.** Les posts des chaînes (onglet Posts, anciennement Communauté) sont masqués partout, et leurs pages sont refermées.
 - **Si YouTube change son site**, corrige `css` et `navigate` dans `App/SiteView.swift`, ou `App/Suggestions.swift` pour les aperçus.
 - **Session.** Elle est gardée sur ce Mac, dans les données web de Lucarne. Le mot de passe n'est jamais enregistré par l'app.
 

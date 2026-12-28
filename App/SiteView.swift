@@ -60,7 +60,7 @@ enum SiteSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// Le site YouTube, avec la session de l'utilisateur, sans son en-tête, son menu ni les Shorts.
+/// Le site YouTube, avec la session de l'utilisateur, sans son en-tête, son menu, les Shorts ni les posts.
 @MainActor @Observable
 final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private(set) var title = "YouTube"
@@ -91,6 +91,10 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     :is(ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer,
         ytd-playlist-video-renderer, yt-lockup-view-model):has(a[href^="/shorts/"]),
     yt-tab-shape[tab-title="Shorts"] { display: none !important; }
+    /* Les posts des chaînes, avec le bloc qui les contient. Le nom de l'onglet dépend de la langue du compte. */
+    ytd-post-renderer, ytd-backstage-post-thread-renderer,
+    :is(ytd-rich-section-renderer, ytd-rich-item-renderer, ytd-shelf-renderer):has(ytd-post-renderer, ytd-backstage-post-renderer),
+    yt-tab-shape:is([tab-title="Posts"], [tab-title="Communauté"], [tab-title="Community"]) { display: none !important; }
     html[data-lucarne-notools] #lucarne-bar { display: none !important; }
     /* Fenêtre large : les suggestions défilent dans leur colonne, la vidéo ne bouge pas. */
     html:not([data-lucarne-joined]) ytd-watch-flexy[is-two-columns_]:not([theater], [fullscreen]) #secondary {
@@ -161,7 +165,7 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { applySettings(); showDownload() }
 
     private func update() {
-        if webView.url?.path().hasPrefix("/shorts/") == true {
+        if Self.isHidden(webView.url) {
             if webView.canGoBack { webView.goBack() } else { open(.home) }
             return
         }
@@ -193,6 +197,11 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     /// Le bouton de la page montre l'avancement.
     private func showDownload() {
         webView.callAsyncJavaScript("downloadLabel(label)", arguments: ["label": downloader.label], in: nil, in: .defaultClient)
+    }
+
+    /// Les pages refermées dès qu'elles s'ouvrent : un Short, un post, ou l'onglet des posts d'une chaîne.
+    nonisolated static func isHidden(_ url: URL?) -> Bool {
+        url?.path().range(of: "^/(shorts|post)/|^/(@[^/]+|(c|channel|user)/[^/]+)/(posts|community)/?$", options: .regularExpression) != nil
     }
 
     nonisolated static func searched(_ url: URL?) -> String? {
