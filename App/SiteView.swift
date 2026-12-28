@@ -65,6 +65,8 @@ enum SiteSection: String, CaseIterable, Identifiable {
 final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private(set) var title = "YouTube"
     private(set) var section: SiteSection?
+    /// Le texte cherché, sur une page de résultats.
+    private(set) var searched: String?
     private(set) var canGoBack = false
     private(set) var loading = false
     private(set) var failure: String?
@@ -113,6 +115,13 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         if (location.hostname === 'www.youtube.com') {
           const s = document.createElement('style'); s.textContent = `\(Self.css)`;
           document.documentElement.appendChild(s);
+          // YouTube met le focus sur « Tout » en affichant des résultats : il l'entourerait de rouge et le prendrait
+          // au champ de recherche de l'app. Au clavier, les filtres restent accessibles.
+          const focus = HTMLElement.prototype.focus;
+          HTMLElement.prototype.focus = function (o) {
+            const forced = this.closest('yt-chip-cloud-chip-renderer') && !window.event?.type.startsWith('key');
+            if (document.hasFocus() && !forced) focus.call(this, o);
+          };
           // Le filtre « Shorts » n'a pas d'attribut reconnaissable : on le trouve à son texte.
           setInterval(() => document.querySelectorAll('yt-chip-cloud-chip-renderer').forEach(e =>
             e.classList.toggle('lucarne-short', e.textContent.trim() === 'Shorts')), 1000);
@@ -157,6 +166,7 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
             return
         }
         section = SiteSection(url: webView.url)
+        searched = Self.searched(webView.url)
         canGoBack = webView.canGoBack
         loading = webView.isLoading
         title = section?.title ?? Self.clean(webView.title ?? "")
@@ -185,6 +195,13 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         webView.callAsyncJavaScript("downloadLabel(label)", arguments: ["label": downloader.label], in: nil, in: .defaultClient)
     }
 
+    nonisolated static func searched(_ url: URL?) -> String? {
+        guard let url, url.path() == "/results", var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        // YouTube écrit les espaces avec des +.
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%20")
+        return c.queryItems?.first { $0.name == "search_query" }?.value
+    }
+
     /// « (3) Ma vidéo - YouTube » -> « Ma vidéo »
     nonisolated static func clean(_ t: String) -> String {
         let s = t.replacingOccurrences(of: #"^\(\d+\+?\)\s*"#, with: "", options: .regularExpression)
@@ -196,6 +213,8 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         go(s.url, s.browseID.hasPrefix("VL") ? "PLAYLIST" : "BROWSE", ["browseEndpoint": ["browseId": s.browseID]])
     }
     func open(_ h: Hit) {
+        // Les touches (espace, k…) doivent aller à la vidéo, une fois que SwiftUI a quitté le champ de recherche.
+        DispatchQueue.main.async { [webView] in webView.window?.makeFirstResponder(webView) }
         if h.kind == .channel { go(h.url, "CHANNEL", ["browseEndpoint": ["browseId": h.id]]) }
         else { go(h.url, "WATCH", ["watchEndpoint": ["videoId": h.id]]) }
     }
@@ -315,9 +334,12 @@ struct SiteMainView: View {
             .onChange(of: library.searchRequests) { searching = true }
             .onSubmit(of: .search) {
                 let q = query.trimmingCharacters(in: .whitespaces)
-                if !q.isEmpty { browser.search(q) }
+                // Sans quitter le champ, les aperçus s'ouvriraient par-dessus les résultats.
+                if !q.isEmpty { searching = false; browser.search(q) }
             }
-            .suggestions($query, find: Suggestions.find) { browser.open($0) }
+            // Ouvrir un aperçu vide le champ : au retour sur les résultats, il reprend leur texte.
+            .onChange(of: browser.searched) { if let s = browser.searched { query = s } }
+            .suggestions($query, active: searching, find: Suggestions.find) { browser.open($0) }
         }
         .sheet(isPresented: Bindable(browser.downloader).shown) { DownloadSheet(downloader: browser.downloader) }
         .onAppear { if browser.webView.url == nil { browser.open(.start) } }

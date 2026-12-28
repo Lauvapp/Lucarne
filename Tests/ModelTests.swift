@@ -55,6 +55,8 @@ final class ModelTests: XCTestCase {
         XCTAssertNil(SiteSection(url: URL(string: "https://exemple.fr/")))
         XCTAssertEqual(SiteBrowser.clean("(3) Ma vidéo - YouTube"), "Ma vidéo")
         XCTAssertEqual(SiteBrowser.clean("YouTube"), "YouTube")
+        XCTAssertEqual(SiteBrowser.searched(URL(string: "https://www.youtube.com/results?search_query=c%2B%2B+%C3%A9t%C3%A9")), "c++ été")
+        XCTAssertNil(SiteBrowser.searched(URL(string: "https://www.youtube.com/watch?v=abc")))
     }
 
     /// L'extension fournie se charge et ne demande que YouTube et son propre service.
@@ -149,6 +151,15 @@ final class ModelTests: XCTestCase {
     @MainActor func testPictureInPicture() {
         let p = SiteBrowser().webView.configuration.preferences
         XCTAssertEqual(p.value(forKey: "allowsPictureInPictureMediaPlayback") as? Bool, true)
+    }
+
+    /// Une page qui n'a pas le focus ne doit pas le prendre au champ de recherche.
+    @MainActor func testPageDoesNotStealFocus() async throws {
+        let w = SiteBrowser().webView
+        w.loadHTMLString("<button>Tout</button>", baseURL: URL(string: "https://www.youtube.com/results"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        let active = try await w.evaluateJavaScript("document.querySelector('button').focus(); document.activeElement.tagName") as? String
+        XCTAssertEqual(active, "BODY")
     }
 
     /// Le vrai script, dans une fausse page YouTube.

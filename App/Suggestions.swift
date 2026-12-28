@@ -70,13 +70,14 @@ enum Suggestions {
 }
 
 extension View {
-    func suggestions(_ query: Binding<String>, find: @escaping (String) async throws -> [Hit], open: @escaping (Hit) -> Void) -> some View {
-        modifier(SuggestionList(query: query, find: find, open: open))
+    func suggestions(_ query: Binding<String>, active: Bool, find: @escaping (String) async throws -> [Hit], open: @escaping (Hit) -> Void) -> some View {
+        modifier(SuggestionList(query: query, active: active, find: find, open: open))
     }
 }
 
 private struct SuggestionList: ViewModifier {
     @Binding var query: String
+    let active: Bool
     let find: (String) async throws -> [Hit]
     let open: (Hit) -> Void
     @State private var hits: [Hit] = []
@@ -84,7 +85,7 @@ private struct SuggestionList: ViewModifier {
     func body(content: Content) -> some View {
         content
             .searchSuggestions {
-                ForEach(hits) { h in
+                ForEach(active ? hits : []) { h in
                     Button { query = ""; open(h) } label: { HitRow(hit: h) }
                 }
             }
