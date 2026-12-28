@@ -100,6 +100,24 @@ final class ModelTests: XCTestCase {
         }
     }
 
+    /// Sans rootVe, YouTube change la page mais le lecteur garde la vidéo précédente.
+    @MainActor func testOpeningVideoSwitchesPlayer() async throws {
+        let b = SiteBrowser(), w = b.webView
+        w.loadHTMLString("""
+        <ytd-app></ytd-app><script>addEventListener('yt-navigate', e => { window.sent = e.detail.endpoint; dispatchEvent(new Event('yt-navigate-start')); })</script>
+        """, baseURL: URL(string: "https://www.youtube.com/watch?v=ancienne"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        b.open(Hit(kind: .video, id: "nouvelle", title: "", detail: ""))
+        var sent: [String: Any]?
+        for _ in 0..<100 where sent == nil {
+            try await Task.sleep(for: .milliseconds(20))
+            sent = try await w.callAsyncJavaScript("return window.sent", contentWorld: .page) as? [String: Any]
+        }
+        XCTAssertEqual((sent?["watchEndpoint"] as? [String: Any])?["videoId"] as? String, "nouvelle")
+        let web = (sent?["commandMetadata"] as? [String: Any])?["webCommandMetadata"] as? [String: Any]
+        XCTAssertEqual(web?["rootVe"] as? Int, 3832)
+    }
+
     func testUpdate() throws {
         func release(_ tag: String, url: String, digest: String = #""sha256:ab""#) throws -> Release {
             try JSONDecoder().decode(Release.self, from: Data(#"{"tag_name":"\#(tag)","assets":[{"name":"autre.zip","browser_download_url":"https://github.com/x","digest":null},{"name":"Lucarne.pkg","browser_download_url":"\#(url)","digest":\#(digest)}]}"#.utf8))

@@ -245,9 +245,11 @@ final class SiteBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
     /// Change de page comme un clic sur le site, bien plus vite qu'un chargement complet. Si le site ne réagit pas, la page est chargée.
     private func go(_ u: URL, _ type: String, _ target: [String: Any]) {
         guard failure == nil, webView.url?.host() == "www.youtube.com" else { return load(u) }
+        var page: [String: Any] = ["url": u.absoluteString.replacingOccurrences(of: "https://www.youtube.com", with: ""), "webPageType": "WEB_PAGE_TYPE_" + type]
+        // Le code des pages vidéo, comme dans les liens du site : sans lui, le lecteur garde la vidéo précédente.
+        if type == "WATCH" { page["rootVe"] = 3832 }
         var endpoint = target
-        endpoint["commandMetadata"] = ["webCommandMetadata": ["url": u.absoluteString.replacingOccurrences(of: "https://www.youtube.com", with: ""),
-                                                              "webPageType": "WEB_PAGE_TYPE_" + type]]
+        endpoint["commandMetadata"] = ["webCommandMetadata": page]
         Task {
             let started = try? await webView.callAsyncJavaScript(Self.navigate, arguments: ["endpoint": endpoint], contentWorld: .page) as? Bool
             if started != true { load(u) }

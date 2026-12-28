@@ -66,6 +66,7 @@ struct SettingsView: View {
                 Picker("Page au démarrage", selection: $start) {
                     ForEach(SiteSection.allCases) { Text($0.title).tag($0) }
                 }
+                LabeledContent("Version", value: Updater.current)
             }
             Section("Page d'une vidéo") {
                 Toggle(isOn: $splitScroll) {
