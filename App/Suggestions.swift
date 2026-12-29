@@ -70,6 +70,10 @@ enum Suggestions {
 }
 
 extension View {
+    /// Sur une seule ligne : un retour à la ligne, comme celui de la dictée, pousserait le texte hors du champ. Le contenu de la fenêtre garde les siennes.
+    func searchField(_ query: Binding<String>) -> some View {
+        lineLimit(nil).searchable(text: query, placement: .toolbar, prompt: "Rechercher sur YouTube").lineLimit(1)
+    }
     func suggestions(_ query: Binding<String>, active: Bool, find: @escaping (String) async throws -> [Hit], open: @escaping (Hit) -> Void) -> some View {
         modifier(SuggestionList(query: query, active: active, find: find, open: open))
     }
@@ -88,10 +92,6 @@ private struct SuggestionList: ViewModifier {
                 ForEach(active ? hits : []) { h in
                     Button { query = ""; open(h) } label: { HitRow(hit: h) }
                 }
-            }
-            // Le champ garde la couleur du texte qu'on y insère (dictée…) : transparente, elle cacherait tout ce qu'on tape ensuite.
-            .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { n in
-                if let f = n.object as? NSSearchField { f.stringValue = f.stringValue }
             }
             .task(id: query) {
                 let q = query.trimmingCharacters(in: .whitespaces)

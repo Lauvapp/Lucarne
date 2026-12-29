@@ -99,10 +99,11 @@ final class ModelTests: XCTestCase {
         }
     }
 
-    /// Un texte inséré en transparent (dictée…) doit redevenir visible à la fin de la frappe.
+    /// Un retour à la ligne dans le champ (dictée, collage) cachait tout le texte.
     @MainActor func testSearchTextStaysVisible() async throws {
+        var query = "", inside: Int? = 1
         let host = NSHostingController(rootView: NavigationStack {
-            Text("").searchable(text: .constant(""), placement: .toolbar).suggestions(.constant(""), active: false, find: { _ in [] }) { _ in }
+            Text("").transformEnvironment(\.lineLimit) { inside = $0 }.searchField(Binding { query } set: { query = $0 })
         })
         host.sceneBridgingOptions = .all
         let w = NSWindow(contentViewController: host)
@@ -119,11 +120,14 @@ final class ModelTests: XCTestCase {
         let field = try XCTUnwrap(found)
         w.makeFirstResponder(field)
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
-        editor.insertText(NSAttributedString(string: "abc", attributes: [.foregroundColor: NSColor.clear]), replacementRange: NSRange(location: NSNotFound, length: 0))
+        for part in ["\nchat", "\nqui court"] {
+            editor.insertText(part, replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await Task.sleep(for: .milliseconds(100))
+        }
         w.makeFirstResponder(nil)
-        XCTAssertEqual(field.stringValue, "abc")
-        let color = field.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-        XCTAssertNotEqual(color, .clear)
+        XCTAssertEqual(field.stringValue, " chat qui court")
+        XCTAssertEqual(query, " chat qui court")
+        XCTAssertNil(inside, "les textes de la fenêtre seraient coupés à une ligne")
     }
 
     /// Sans réaction du site, la page doit être chargée normalement.

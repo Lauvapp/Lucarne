@@ -348,7 +348,7 @@ struct SiteMainView: View {
                 ToolbarItem { Button("Actualiser", systemImage: "arrow.clockwise") { browser.reload() } }
                 ToolbarItem { SettingsLink { Label("Réglages", systemImage: "gearshape") }.help("Réglages") }
             }
-            .searchable(text: $query, placement: .toolbar, prompt: "Rechercher sur YouTube")
+            .searchField($query)
             .searchFocused($searching)
             .onChange(of: library.searchRequests) { searching = true }
             .onSubmit(of: .search) {

@@ -39,7 +39,7 @@ struct MainView: View {
                 }
             }
         }
-        .searchable(text: $query, placement: .toolbar, prompt: "Rechercher sur YouTube")
+        .searchField($query)
         .searchFocused($searching)
         .onChange(of: library.searchRequests) { searching = true }
         .onSubmit(of: .search) {
