@@ -89,6 +89,10 @@ private struct SuggestionList: ViewModifier {
                     Button { query = ""; open(h) } label: { HitRow(hit: h) }
                 }
             }
+            // Le champ garde la couleur du texte qu'on y insère (dictée…) : transparente, elle cacherait tout ce qu'on tape ensuite.
+            .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { n in
+                if let f = n.object as? NSSearchField { f.stringValue = f.stringValue }
+            }
             .task(id: query) {
                 let q = query.trimmingCharacters(in: .whitespaces)
                 guard q.count > 1 else { hits = []; return }

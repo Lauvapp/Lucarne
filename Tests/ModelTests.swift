@@ -1,3 +1,4 @@
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Lucarne
@@ -86,6 +87,43 @@ final class ModelTests: XCTestCase {
                               Hit(kind: .video, id: "abc", title: "Une vidéo", detail: "Chaîne · 10:35")])
         XCTAssertEqual(hits[0].url.absoluteString, "https://www.youtube.com/channel/UC1")
         XCTAssertEqual(try Suggestions.hits(channels: channels, videos: videos, for: "recette").map(\.kind), [.video], "pas de chaîne sans rapport")
+    }
+
+    /// Au retour d'une vidéo, YouTube laisse son titre sur la page de résultats.
+    @MainActor func testResultsTitleIsTheSearch() async throws {
+        for (page, expected) in [("results?search_query=ma+recherche", "ma recherche"), ("watch?v=abc", "Une vidéo")] {
+            let b = SiteBrowser()
+            b.webView.loadHTMLString("<title>Une vidéo - YouTube</title>", baseURL: URL(string: "https://www.youtube.com/" + page))
+            for _ in 0..<100 where b.title != expected { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(b.title, expected)
+        }
+    }
+
+    /// Un texte inséré en transparent (dictée…) doit redevenir visible à la fin de la frappe.
+    @MainActor func testSearchTextStaysVisible() async throws {
+        let host = NSHostingController(rootView: NavigationStack {
+            Text("").searchable(text: .constant(""), placement: .toolbar).suggestions(.constant(""), active: false, find: { _ in [] }) { _ in }
+        })
+        host.sceneBridgingOptions = .all
+        let w = NSWindow(contentViewController: host)
+        w.isReleasedWhenClosed = false
+        w.setContentSize(NSSize(width: 800, height: 400))
+        w.orderFront(nil)
+        defer { w.close() }
+        func search(_ v: NSView) -> NSSearchField? { v as? NSSearchField ?? v.subviews.lazy.compactMap(search).first }
+        var found: NSSearchField?
+        for _ in 0..<100 where found == nil {
+            try await Task.sleep(for: .milliseconds(20))
+            found = w.contentView?.superview.flatMap(search)
+        }
+        let field = try XCTUnwrap(found)
+        w.makeFirstResponder(field)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText(NSAttributedString(string: "abc", attributes: [.foregroundColor: NSColor.clear]), replacementRange: NSRange(location: NSNotFound, length: 0))
+        w.makeFirstResponder(nil)
+        XCTAssertEqual(field.stringValue, "abc")
+        let color = field.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        XCTAssertNotEqual(color, .clear)
     }
 
     /// Sans réaction du site, la page doit être chargée normalement.

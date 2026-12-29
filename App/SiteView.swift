@@ -177,7 +177,8 @@ final class SiteBrowser: PageDialogs, WKNavigationDelegate, WKScriptMessageHandl
         loading = webView.isLoading
         // Hors de YouTube (connexion Google…), l'adresse réelle : c'est là qu'on tape un mot de passe.
         let host = webView.url?.host() ?? "www.youtube.com"
-        title = section?.title ?? (Self.isYouTube(host) ? Self.clean(webView.title ?? "") : host)
+        // Au retour d'une vidéo sur des résultats, YouTube laisse le titre de la vidéo.
+        title = section?.title ?? (Self.isYouTube(host) ? searched ?? Self.clean(webView.title ?? "") : host)
     }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
