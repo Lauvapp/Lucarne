@@ -54,8 +54,8 @@ final class Library {
         checkedSite = true
     }
 
-    init() {
-        demo = CommandLine.arguments.contains("--demo")
+    init(demo: Bool = CommandLine.arguments.contains("--demo")) {
+        self.demo = demo
         if demo { channels = Demo.channels; playlists = Demo.playlists } else { account.restore() }
     }
 

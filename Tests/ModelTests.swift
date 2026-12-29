@@ -102,32 +102,56 @@ final class ModelTests: XCTestCase {
     /// Un retour à la ligne dans le champ (dictée, collage) cachait tout le texte.
     @MainActor func testSearchTextStaysVisible() async throws {
         var query = "", inside: Int? = 1
-        let host = NSHostingController(rootView: NavigationStack {
+        let (w, field) = try await openSearch(NavigationStack {
             Text("").transformEnvironment(\.lineLimit) { inside = $0 }.searchField(Binding { query } set: { query = $0 })
         })
+        defer { w.close() }
+        try await typeLines(in: field)
+        XCTAssertEqual(field.stringValue, " chat qui court")
+        XCTAssertEqual(query, " chat qui court")
+        XCTAssertNil(inside, "les textes de la fenêtre seraient coupés à une ligne")
+    }
+
+    /// L'écran à deux colonnes (connexion Google Cloud) : le champ tient sur une ligne, pas les textes de la page.
+    @MainActor func testSearchTextStaysVisibleBesideSidebar() async throws {
+        let library = Library(demo: true)
+        let (w, field) = try await openSearch(MainView().environment(library))
+        defer { w.close() }
+        try await typeLines(in: field)
+        XCTAssertEqual(field.stringValue, " chat qui court")
+
+        func pages(_ v: NSView) -> [NSView] { (v as? NSScrollView)?.documentView.map { [$0] } ?? v.subviews.flatMap(pages) }
+        let page = try XCTUnwrap(w.contentView.map(pages)?.first { !($0 is NSTableView) })
+        let before = page.frame.height
+        library.listing(.feed).error = String(repeating: "un texte assez long ", count: 40)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertGreaterThan(page.frame.height - before, 60, "texte de la page coupé")
+    }
+
+    @MainActor private func openSearch(_ view: some View) async throws -> (NSWindow, NSSearchField) {
+        let host = NSHostingController(rootView: view)
         host.sceneBridgingOptions = .all
         let w = NSWindow(contentViewController: host)
         w.isReleasedWhenClosed = false
-        w.setContentSize(NSSize(width: 800, height: 400))
+        w.setContentSize(NSSize(width: 1000, height: 400))
         w.orderFront(nil)
-        defer { w.close() }
         func search(_ v: NSView) -> NSSearchField? { v as? NSSearchField ?? v.subviews.lazy.compactMap(search).first }
         var found: NSSearchField?
         for _ in 0..<100 where found == nil {
             try await Task.sleep(for: .milliseconds(20))
             found = w.contentView?.superview.flatMap(search)
         }
-        let field = try XCTUnwrap(found)
-        w.makeFirstResponder(field)
+        return (w, try XCTUnwrap(found))
+    }
+
+    @MainActor private func typeLines(in field: NSSearchField) async throws {
+        field.window?.makeFirstResponder(field)
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         for part in ["\nchat", "\nqui court"] {
             editor.insertText(part, replacementRange: NSRange(location: NSNotFound, length: 0))
             try await Task.sleep(for: .milliseconds(100))
         }
-        w.makeFirstResponder(nil)
-        XCTAssertEqual(field.stringValue, " chat qui court")
-        XCTAssertEqual(query, " chat qui court")
-        XCTAssertNil(inside, "les textes de la fenêtre seraient coupés à une ligne")
+        field.window?.makeFirstResponder(nil)
     }
 
     /// Sans réaction du site, la page doit être chargée normalement.

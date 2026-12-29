@@ -38,7 +38,10 @@ struct MainView: View {
                     Button("Actualiser", systemImage: "arrow.clockwise") { Task { await library.refresh() } }
                 }
             }
+            .lineLimit(nil)
         }
+        // Avec deux colonnes, le champ suit la limite posée ici. Le détail, lui, garde ses lignes.
+        .lineLimit(1)
         .searchField($query)
         .searchFocused($searching)
         .onChange(of: library.searchRequests) { searching = true }
