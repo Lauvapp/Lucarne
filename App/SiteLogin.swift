@@ -1,21 +1,6 @@
 import SwiftUI
 import WebKit
 
-/// Session ouverte sur youtube.com dans l'app. Ses cookies restent dans le stockage web de Lucarne, que le lecteur partage.
-@MainActor enum SiteSession {
-    /// YouTube ne pose ce cookie qu'une fois connecté. Seule sa présence est vérifiée, jamais sa valeur.
-    static func isSignedIn() async -> Bool {
-        await WKWebsiteDataStore.default().httpCookieStore.allCookies().contains {
-            $0.name == "LOGIN_INFO" && ($0.domain == "youtube.com" || $0.domain.hasSuffix(".youtube.com"))
-        }
-    }
-
-    /// Efface seulement les données web de Lucarne, pas celles de Safari.
-    static func signOut() async {
-        await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-    }
-}
-
 struct SiteLoginSheet: View {
     let onSuccess: () -> Void
     @Environment(\.dismiss) private var dismiss

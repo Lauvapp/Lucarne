@@ -2,6 +2,8 @@
 
 YouTube dans une vraie app Mac (macOS 26 ou plus récent), sans les Shorts ni les posts des chaînes.
 
+Lucarne peut te prévenir des nouvelles vidéos longues des chaînes dont la cloche YouTube est sur « Toutes », tant qu'elle est ouverte.
+
 Projet personnel, sans lien avec YouTube ni Google.
 
 Le code de Lucarne a été entièrement écrit par [Claude](https://claude.com/claude-code), l'IA d'Anthropic, à la demande de Lauvapp.
@@ -66,7 +68,7 @@ seule : il faut remplacer `App/SponsorBlockExtension.zip` puis refaire l'install
 - **Shorts.** Tout ce qui mène à une page `/shorts/` est masqué, et une telle page est refermée. Un Short rangé dans une
   playlist ou l'historique comme une vidéo normale peut encore apparaître.
 - **Posts.** Les posts des chaînes (onglet Posts, anciennement Communauté) sont masqués partout, et leurs pages sont refermées.
-- **Si YouTube change son site**, corrige `css` et `navigate` dans `App/SiteView.swift`, ou `App/Suggestions.swift` pour les aperçus.
+- **Si YouTube change son site**, corrige `css` et `navigate` dans `App/SiteView.swift`, `Commun/Suggestions.swift` pour les aperçus ou `Commun/NewVideos.swift` pour les notifications.
 - **Session.** Elle est gardée sur ce Mac, dans les données web de Lucarne. Le mot de passe n'est jamais enregistré par l'app.
 
 ## Modifier l'app

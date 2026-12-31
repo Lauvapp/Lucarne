@@ -1,10 +1,13 @@
 import AuthenticationServices
 import SwiftUI
+import UserNotifications
 
 @main
 struct LucarneApp: App {
     @State private var library = Library()
     @State private var updater = Updater()
+
+    init() { UNUserNotificationCenter.current().delegate = NewVideos.shared }
 
     var body: some Scene {
         Window("Lucarne", id: "main") {
@@ -66,6 +69,7 @@ struct SettingsView: View {
                 Picker("Page au démarrage", selection: $start) {
                     ForEach(SiteSection.allCases) { Text($0.title).tag($0) }
                 }
+                NewVideosToggle(detail: "Pour les chaînes dont la cloche est sur « Toutes ». Lucarne doit être ouverte.")
                 LabeledContent("Version", value: Updater.current)
             }
             Section("Page d'une vidéo") {
@@ -95,11 +99,6 @@ struct SettingsView: View {
         .onChange(of: splitScroll) { library.browser?.applySettings() }
         .onChange(of: showTools) { library.browser?.applySettings() }
     }
-}
-
-extension Color {
-    /// Rouge YouTube.
-    static let brand = Color(red: 1, green: 0, blue: 0.2)
 }
 
 struct WelcomeView: View {

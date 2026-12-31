@@ -52,6 +52,8 @@ final class ModelTests: XCTestCase {
 
     func testSite() {
         for s in SiteSection.allCases { XCTAssertEqual(SiteSection(url: s.url), s) }
+        XCTAssertEqual(SiteSection(url: URL(string: "https://m.youtube.com/?ra=m")), .home)
+        XCTAssertEqual(SiteSection(url: URL(string: "https://m.youtube.com/feed/history?ra=m")), .history)
         XCTAssertNil(SiteSection(url: URL(string: "https://www.youtube.com/watch?v=abc")))
         XCTAssertNil(SiteSection(url: URL(string: "https://exemple.fr/")))
         XCTAssertEqual(SiteBrowser.clean("(3) Ma vidéo - YouTube"), "Ma vidéo")
@@ -87,6 +89,112 @@ final class ModelTests: XCTestCase {
                               Hit(kind: .video, id: "abc", title: "Une vidéo", detail: "Chaîne · 10:35")])
         XCTAssertEqual(hits[0].url.absoluteString, "https://www.youtube.com/channel/UC1")
         XCTAssertEqual(try Suggestions.hits(channels: channels, videos: videos, for: "recette").map(\.kind), [.video], "pas de chaîne sans rapport")
+    }
+
+    func testNewVideoEntries() throws {
+        let xml = """
+        <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+          <title>Titre du flux</title><author><name>Auteur du flux</name></author><published>2020-01-01T00:00:00Z</published>
+          <entry>
+            <id>yt:video:une</id><yt:videoId>une</yt:videoId><title>Arts &amp; métiers d&#39;hier</title>
+            <author><name>Première chaîne</name></author><published>2026-01-02T03:04:05+00:00</published>
+            <media:group><media:title>Autre titre</media:title></media:group>
+          </entry>
+          <entry>
+            <yt:videoId>deux</yt:videoId><title>La suite</title><author><name>Seconde chaîne</name></author>
+            <published>2026-01-03T03:04:05Z</published><updated>2026-01-04T03:04:05Z</updated>
+          </entry>
+        </feed>
+        """
+        let date = ISO8601DateFormatter()
+        let first = try XCTUnwrap(date.date(from: "2026-01-02T03:04:05Z"))
+        let second = try XCTUnwrap(date.date(from: "2026-01-03T03:04:05Z"))
+        XCTAssertEqual(NewVideos.entries(Data(xml.utf8)), [
+            .init(id: "une", channel: "Première chaîne", title: "Arts & métiers d'hier", published: first),
+            .init(id: "deux", channel: "Seconde chaîne", title: "La suite", published: second)
+        ])
+    }
+
+    func testFreshVideos() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let last = now.addingTimeInterval(-48 * 3_600)
+        func entry(_ id: String, hoursAgo: Double) -> NewVideos.Entry {
+            .init(id: id, channel: "Chaîne", title: id, published: now.addingTimeInterval(-hoursAgo * 3_600))
+        }
+        let newest = entry("nouvelle", hoursAgo: 1), older = entry("précédente", hoursAgo: 2)
+        let seen = entry("vue", hoursAgo: 48), tooOld = entry("ancienne", hoursAgo: 24)
+        let entries = [newest, seen, older, tooOld]
+        XCTAssertTrue(NewVideos.fresh(entries, after: nil, now: now).isEmpty)
+        XCTAssertTrue(NewVideos.fresh([older], after: older.published, now: now).isEmpty)
+        XCTAssertEqual(NewVideos.fresh(entries, after: last, now: now), [older, newest])
+    }
+
+    @MainActor func testNewVideoChannelsScript() async throws {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.loadHTMLString("", baseURL: URL(string: "https://www.youtube.com/robots.txt"))
+        while webView.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+
+        func run(_ data: [String: Any]) async throws -> Any? {
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: data), as: UTF8.self)
+            _ = try await webView.callAsyncJavaScript("""
+            globalThis.fetch = async (path, options) => {
+              if (path !== '/feed/channels' || options.credentials !== 'include') throw new Error('Demande inattendue');
+              return { ok: true, text: async () => html };
+            };
+            """, arguments: ["html": "<script>var ytInitialData = \(json);</script>"], contentWorld: .defaultClient)
+            return try await webView.callAsyncJavaScript(NewVideos.script, contentWorld: .defaultClient)
+        }
+
+        let icons = ["NOTIFICATIONS_ACTIVE", "NOTIFICATIONS_NONE", "NOTIFICATIONS_OFF"]
+        func channel(_ id: String, selected: String) -> [String: Any] {
+            let items = icons.map { icon in
+                ["menuServiceItemRenderer": ["icon": ["iconType": icon], "isSelected": icon == selected]]
+            }
+            return ["channelRenderer": ["subscribeButton": ["subscribeButtonRenderer": [
+                "channelId": id, "notificationPreferenceButton": ["notificationPreferenceButtonRenderer": ["menu": items]]
+            ]]]]
+        }
+        let channels = try await run(["contents": [
+            channel("UCToutes", selected: icons[0]),
+            channel("UCPersonnalisees", selected: icons[1]),
+            channel("UCAucune", selected: icons[2])
+        ]]) as? [String]
+        XCTAssertEqual(channels, ["UCToutes"])
+        do {
+            _ = try await run(["contents": []])
+            XCTFail("Une page sans boutons ne doit pas vider la liste")
+        } catch {
+            let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String
+            XCTAssertTrue(message?.contains("Page sans boutons") == true)
+        }
+    }
+
+    @MainActor func testSetAndForgetNewVideoChannels() throws {
+        let suite = "LucarneTests.NewVideos.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["UC1", "UC2"], forKey: "newVideosChannels")
+        defaults.set(Date.now, forKey: "newVideosReadAt")
+        defaults.set(["UC1": Date.now, "UC2": Date.now], forKey: "newVideosLatest")
+        let videos = NewVideos(defaults: defaults)
+        XCTAssertNil(videos.enabled)
+        videos.enabled = false
+        videos.set("UC3", on: true)
+        videos.set("UC1", on: false)
+        XCTAssertEqual(videos.channels, ["UC2", "UC3"])
+        XCTAssertEqual(NewVideos(defaults: defaults).channels, videos.channels)
+        XCTAssertNil(defaults.dictionary(forKey: "newVideosLatest")?["UC1"])
+        XCTAssertNotNil(defaults.dictionary(forKey: "newVideosLatest")?["UC2"])
+        XCTAssertNotNil(defaults.dictionary(forKey: "newVideosLatest")?["UC3"], "ses vidéos publiées avant la première vérification seraient perdues")
+
+        videos.forget()
+        XCTAssertTrue(videos.channels.isEmpty)
+        XCTAssertTrue(NewVideos(defaults: defaults).channels.isEmpty)
+        XCTAssertEqual(NewVideos(defaults: defaults).enabled, false)
+        XCTAssertNil(defaults.object(forKey: "newVideosReadAt"))
+        XCTAssertEqual(defaults.dictionary(forKey: "newVideosLatest")?.count, 0)
     }
 
     /// Au retour d'une vidéo, YouTube laisse son titre sur la page de résultats.
@@ -368,6 +476,52 @@ final class ModelTests: XCTestCase {
         return out;
         """, contentWorld: .defaultClient) as? [Double]
         XCTAssertEqual(r, [1.5, 1, 1, 1.5, 1.5])
+    }
+
+    /// Le serpent caché : vidéo en pause, ← maintenue, puis ↑.
+    @MainActor func testSnake() async throws {
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .nonPersistent()
+        c.userContentController.addUserScript(WKUserScript(source: SiteBrowser.tools, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        let w = WKWebView(frame: .init(x: 0, y: 0, width: 800, height: 600), configuration: c)
+        w.loadHTMLString("<div id=movie_player style='width:640px;height:360px'><video></video></div><input>", baseURL: URL(string: "https://www.youtube.com/watch?v=abc"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        let r = try await w.callAsyncJavaScript("""
+        const wrong = [], check = (what, ok) => { if (!ok) wrong.push(what); };
+        const player = document.querySelector('#movie_player'), field = document.querySelector('input');
+        let seen = [], paused = true, time = 42;
+        const v = document.querySelector('video');
+        Object.defineProperty(v, 'paused', { get: () => paused });
+        Object.defineProperty(v, 'currentTime', { get: () => time, set: t => { time = t; } });
+        // YouTube : ← recule de 5 secondes.
+        document.addEventListener('keydown', e => { seen.push(e.key); if (e.key === 'ArrowLeft') time -= 5; });
+        const key = (k, on = document.body, type = 'keydown') => on.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
+        const shown = () => !!document.querySelector('#lucarne-snake');
+        const launch = on => { key('ArrowLeft', on); key('ArrowUp', on); key('ArrowLeft', on, 'keyup'); };
+        const at = (body, dir, food = [0, 0]) => { clearInterval(snake.timer); Object.assign(snake, { body, dir, food, turns: [] }); };
+
+        key('ArrowUp'); check('↑ seule', !shown());
+        key('ArrowLeft'); key('ArrowLeft', document.body, 'keyup'); key('ArrowUp'); check('← relâchée', !shown());
+        paused = false; launch(); check('pendant la lecture', !shown()); paused = true;
+        player.classList.add('ad-showing'); launch(); check('pendant une pub', !shown()); player.classList.remove('ad-showing');
+        launch(field); check('en écrivant', !shown());
+
+        time = 42; seen = []; launch();
+        check('lancement', shown()); check('position gardée', time === 42); check('volume', !seen.includes('ArrowUp'));
+        seen = []; key('ArrowRight'); check('flèches gardées', seen.length === 0);
+
+        at([[31, 5], [30, 5]], arrows.ArrowRight); stepSnake(); check('bord traversé', String(snake.body) === '0,5,31,5');
+        key('ArrowLeft'); stepSnake(); check('demi-tour refusé', String(snake.body[0]) === '1,5');
+        at([[5, 5], [4, 5]], arrows.ArrowRight, [6, 5]); stepSnake();
+        check('pomme', snake.score === 1 && snake.body.length === 3 && !snake.body.some(p => String(p) === String(snake.food)));
+        at([[5, 5], [5, 6], [6, 6], [6, 5], [6, 4]], arrows.ArrowRight); stepSnake(); check('morsure', snake.over);
+        key('Enter'); check('rejouer', !snake.over && snake.score === 0);
+        key('Escape'); check('Échap', !shown());
+        launch(); v.dispatchEvent(new Event('play')); check('lecture', !shown());
+        launch(); document.dispatchEvent(new Event('yt-navigate-finish')); check('changement de page', !shown());
+        return wrong.join(', ');
+        """, contentWorld: .defaultClient) as? String
+        XCTAssertEqual(r, "")
     }
 
     /// Sans ces fenêtres, « Réinitialiser », l'envoi d'un segment et l'export ne font rien dans SponsorBlock.

@@ -1,11 +1,16 @@
 import SwiftUI
 
 /// Un aperçu sous le champ de recherche : une chaîne ou une vidéo.
-struct Hit: Identifiable, Equatable {
-    enum Kind { case channel, video }
+struct Hit: Identifiable, Hashable {
+    enum Kind: Hashable { case channel, video, playlist }
     let kind: Kind, id, title, detail: String
     var image: URL?
-    var url: URL { URL(string: "https://www.youtube.com" + (kind == .channel ? "/channel/" : "/watch?v=") + id)! }
+    var badge: String? = nil
+    var channelID: String? = nil
+    var url: URL {
+        let path = switch kind { case .channel: "/channel/"; case .video: "/watch?v="; case .playlist: "/playlist?list=" }
+        return URL(string: "https://www.youtube.com" + path + id)!
+    }
 }
 
 /// La recherche du site, sans compte ni cookies : taper dans le champ ne remplit pas l'historique et n'use pas le quota de l'API.
