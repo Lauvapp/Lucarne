@@ -57,6 +57,7 @@ final class Library {
     init(demo: Bool = CommandLine.arguments.contains("--demo")) {
         self.demo = demo
         if demo { channels = Demo.channels; playlists = Demo.playlists } else { account.restore() }
+        account.onSignOut = { [weak self] in self?.clear() }
     }
 
     func listing(_ p: Place) -> Listing {
@@ -78,11 +79,12 @@ final class Library {
 
     func loadSidebar(force: Bool = false) async {
         guard !demo else { return }
+        let api = api
         sidebarError = nil
         do {
             _ = try await loadChannels(force: force)
             if force || playlists.isEmpty { playlists = try await api.playlists() }
-        } catch { sidebarError = Self.text(error) }
+        } catch { if api.isCurrent { sidebarError = Self.text(error) } }
     }
 
     /// Recharge au plus tous les quarts d'heure, sauf demande explicite, pour ménager le quota.
@@ -139,7 +141,9 @@ final class Library {
 
     /// Le lecteur a enchaîné sur une autre vidéo : la page suit, sauf si c'est un Short.
     func follow(_ id: String, from old: Video) async {
-        let video = demo ? Demo.all.first { $0.id == id } : try? await api.video(id)
+        let video: Video?
+        // Une panne de réseau ou de quota ne dit pas que c'est un Short : la lecture continue.
+        do { video = demo ? Demo.all.first { $0.id == id } : try await api.video(id) } catch { return }
         guard case .video(let current) = path.last, current.id == old.id else { return }
         if let video { path[path.count - 1] = .video(video) } else { path.removeLast() }
     }
@@ -152,7 +156,9 @@ final class Library {
 
     func open(_ h: Hit) async {
         if h.kind == .channel { place = .channel(Channel(id: h.id, title: h.title, thumbnail: h.image)); path = []; return }
+        let api = api
         let video = demo ? Demo.all.first { $0.id == h.id } : try? await api.video(h.id)
+        guard api.isCurrent else { return }
         if let video { path = [.video(video)] } else { place = .search(h.title); path = [] }
     }
 
@@ -166,14 +172,18 @@ final class Library {
 
     func addToWatchList(_ v: Video) async throws {
         guard !demo else { return }
+        let api = api
         try await api.addToWatchList(v.id)
         playlists = try await api.playlists()
         for (p, l) in listings { if case .playlist = p { l.loadedAt = nil } }
     }
 
-    func signOut() async {
+    private func clear() {
         channelTask?.cancel()
         listings = [:]; channels = []; playlists = []; path = []; place = .feed
+    }
+
+    func signOut() async {
         await account.signOut()
         // Les réponses de l'API (abonnements, vidéos aimées) y restent sinon sur le disque.
         URLCache.shared.removeAllCachedResponses()

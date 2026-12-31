@@ -42,7 +42,8 @@ private struct SubscriptionItem: Decodable {
 private struct PlaylistItem: Decodable {
     struct S: Decodable { var title: String; var thumbnails: Thumbs? }
     struct D: Decodable { var itemCount: Int }
-    var id: String; var snippet: S?; var contentDetails: D?
+    struct P: Decodable { var privacyStatus: String }
+    var id: String; var snippet: S?; var contentDetails: D?; var status: P?
 }
 private struct EntryItem: Decodable {
     struct D: Decodable { var videoId: String; var videoPublishedAt: String? }
@@ -60,6 +61,11 @@ struct NotFound: Error {}
 @MainActor
 struct YouTubeAPI {
     let account: Account
+    private let signOuts: Int
+    /// Faux si le compte a été déconnecté depuis le début de l'opération.
+    var isCurrent: Bool { account.signOuts == signOuts }
+
+    init(account: Account) { self.account = account; signOuts = account.signOuts }
 
     // MARK: Lecture
 
@@ -174,7 +180,9 @@ struct YouTubeAPI {
     /// Ajoute à la playlist privée « À voir », créée au premier usage.
     func addToWatchList(_ id: String) async throws {
         let list: String
-        if let existing = try await playlists().first(where: { $0.title == "À voir" }) {
+        // Une playlist publique du même nom montrerait la vidéo à tout le monde.
+        if let existing = try await all("playlists", ["part": "snippet,status", "mine": "true"], of: PlaylistItem.self)
+            .first(where: { $0.snippet?.title == "À voir" && $0.status?.privacyStatus == "private" }) {
             list = existing.id
             let p: Page<EntryItem> = try await get("playlistItems", ["part": "contentDetails", "playlistId": list, "videoId": id])
             if p.items?.isEmpty == false { return }
@@ -223,8 +231,10 @@ struct YouTubeAPI {
         }
         var token = try await account.token()
         for attempt in 0..<2 {
+            guard isCurrent else { throw CancellationError() }
             r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             let (data, response) = try await URLSession.shared.data(for: r)
+            guard isCurrent else { throw CancellationError() }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if 200..<300 ~= status { return data }
             if status == 401, attempt == 0 { token = try await account.token(rejected: token); continue }

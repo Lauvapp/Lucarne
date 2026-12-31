@@ -50,6 +50,59 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(YouTubeAPI.uploads("UCabc", longOnly: false), "UUabc")
     }
 
+    @MainActor private func library(_ answer: @escaping (URLRequest) -> (Int, String)) -> Library {
+        FakeAPI.answer = answer
+        URLProtocol.registerClass(FakeAPI.self)
+        addTeardownBlock { URLProtocol.unregisterClass(FakeAPI.self) }
+        let library = Library(demo: false)
+        library.account.access = ("jeton", .distantFuture)
+        return library
+    }
+
+    @MainActor func testWatchListIsPrivate() async throws {
+        var sent: [String] = []
+        let library = library { r in
+            let path = r.url!.lastPathComponent
+            if r.httpMethod == "POST" { sent.append(path); return (200, #"{"id":"privee"}"#) }
+            return (200, path == "playlists" ? #"{"items":[{"id":"publique","snippet":{"title":"À voir"},"status":{"privacyStatus":"public"}}]}"# : "{}")
+        }
+        try await YouTubeAPI(account: library.account).addToWatchList("aqz-KE-bpKQ")
+        XCTAssertEqual(sent, ["playlists", "playlistItems"], "La playlist publique est laissée de côté : une privée est créée")
+    }
+
+    @MainActor func testRefusedRequestKeepsVideo() async {
+        let video = Demo.all[0]
+        var status = 403
+        let library = library { _ in (status, "{}") }
+        library.path = [.video(video)]
+        await library.follow("M7lc1UVf-VE", from: video)
+        XCTAssertEqual(library.path, [.video(video)], "Une panne ne ferme pas la page")
+        status = 200
+        await library.follow("M7lc1UVf-VE", from: video)
+        XCTAssertEqual(library.path, [], "Un Short, oui")
+    }
+
+    /// Le compteur seulement : `signOut` effacerait la vraie session de ce Mac.
+    @MainActor func testSignOutDropsPreviousAccount() async {
+        var library: Library!, sent: [String] = []
+        library = self.library { r in
+            let path = r.url!.lastPathComponent
+            if r.httpMethod == "POST" { sent.append(path) }
+            if path != "subscriptions" { DispatchQueue.main.sync { MainActor.assumeIsolated { library.account.signOuts += 1 } } }
+            return (200, path == "playlists" ? #"{"items":[{"id":"p","snippet":{"title":"Compte précédent"}}]}"# : "{}")
+        }
+        await library.loadSidebar(force: true)
+        XCTAssertEqual(library.playlists, [], "Une réponse tardive ne s'affiche pas")
+        XCTAssertNil(library.sidebarError)
+        try? await library.addToWatchList(Demo.all[0])
+        XCTAssertEqual(sent, [], "Rien ne s'écrit dans le compte suivant")
+        await library.open(Hit(kind: .video, id: "x", title: "Titre", detail: ""))
+        XCTAssertEqual(library.place, .feed, "Une vidéo demandée avant ne s'ouvre pas")
+        library.playlists = [Playlist(id: "p", title: "Compte précédent", count: 0)]
+        library.account.signOuts += 1
+        XCTAssertEqual(library.playlists, [], "Une connexion expirée vide aussi les listes")
+    }
+
     func testSite() {
         for s in SiteSection.allCases { XCTAssertEqual(SiteSection(url: s.url), s) }
         XCTAssertEqual(SiteSection(url: URL(string: "https://m.youtube.com/?ra=m")), .home)
@@ -551,4 +604,18 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(panel).nameFieldStringValue, "reglages.json")
         panel?.cancel(nil)
     }
+}
+
+/// Répond à la place de l'API de YouTube.
+private final class FakeAPI: URLProtocol {
+    nonisolated(unsafe) static var answer: (URLRequest) -> (Int, String) = { _ in (200, "{}") }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host() == "www.googleapis.com" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let (status, body) = Self.answer(request)
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

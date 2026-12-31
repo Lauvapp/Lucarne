@@ -71,7 +71,8 @@ final class SponsorBlock: NSObject, WKWebExtensionControllerDelegate, WKNavigati
         panel.nameFieldStringValue = suggestedFilename
         guard await panel.begin() == .OK, let url = panel.url else { return nil }
         // Le remplacement est déjà confirmé par le panneau ; WebKit refuse d'écrire sur un fichier existant.
-        try? FileManager.default.removeItem(at: url)
+        // À la corbeille, car l'export peut encore échouer.
+        try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
         return url
     }
     func download(_ d: WKDownload, didFailWithError error: Error, resumeData: Data?) {

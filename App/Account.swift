@@ -70,7 +70,10 @@ enum Keychain {
 final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
     private(set) var isSignedIn = false
     private var refreshToken: String?
-    private var access: (token: String, expires: Date)?
+    var access: (token: String, expires: Date)?
+    /// Change à chaque déconnexion, voulue ou non : une requête commencée avant ne concerne plus le compte suivant.
+    @ObservationIgnored var signOuts = 0 { didSet { onSignOut() } }
+    @ObservationIgnored var onSignOut: () -> Void = {}
     private var refreshing: Task<String, Error>?
     private var session: ASWebAuthenticationSession?
 
@@ -134,6 +137,7 @@ final class Account: NSObject, ASWebAuthenticationPresentationContextProviding {
         refreshing?.cancel(); refreshing = nil
         try? Keychain.write(nil)
         refreshToken = nil; access = nil; isSignedIn = false
+        signOuts += 1
     }
 
     /// Un seul renouvellement à la fois, même si plusieurs requêtes l'attendent.

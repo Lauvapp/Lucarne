@@ -8,6 +8,8 @@ struct WatchView: View {
     @State private var saved = false
     @State private var busy = false
     @State private var error: String?
+    /// Le lecteur est sur une autre vidéo que la page : ses boutons viseraient la mauvaise.
+    @State private var moved = false
 
     private var channel: Channel {
         library.channels.first { $0.id == video.channelID } ?? Channel(id: video.channelID, title: video.channelTitle)
@@ -16,7 +18,12 @@ struct WatchView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Player(id: video.id, players: library.players) { id in Task { await library.follow(id, from: video) } }
+                Player(id: video.id, players: library.players) { id in
+                    Task {
+                        moved = id != video.id
+                        if moved { await library.follow(id, from: video) }
+                    }
+                }
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(.rect(cornerRadius: 12))
                 Text(video.title).font(.title2.bold()).textSelection(.enabled)
@@ -33,7 +40,7 @@ struct WatchView: View {
                     .buttonStyle(.bordered).disabled(busy || saved).help("Ajouter à ta playlist privée « À voir »")
                     ShareLink(item: video.webURL).labelStyle(.iconOnly).buttonStyle(.bordered)
                 }
-                .controlSize(.large)
+                .controlSize(.large).disabled(moved)
                 if let error { Text(error).foregroundStyle(.red) }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(video.published, format: .dateTime.day().month(.wide).year()).font(.headline)
@@ -90,7 +97,7 @@ struct WatchView: View {
 struct Player: NSViewRepresentable {
     let id: String
     let players: Players
-    /// Le lecteur est passé à une autre vidéo (suggestion de fin, lecture automatique).
+    /// Le lecteur est passé à cette vidéo (suggestion de fin, lecture automatique, retour).
     let onOpen: (String) -> Void
 
     /// Dépend de la structure du site : à revoir ici si YouTube la change.
@@ -151,10 +158,8 @@ struct Player: NSViewRepresentable {
         w.uiDelegate = context.coordinator
         players.add(w)
         w.underPageBackgroundColor = .black
-        context.coordinator.watcher = w.observe(\.url) { [id, onOpen] w, _ in
-            MainActor.assumeIsolated {
-                if let other = Player.videoID(w.url), other != id { onOpen(other) }
-            }
+        context.coordinator.watcher = w.observe(\.url) { [onOpen] w, _ in
+            MainActor.assumeIsolated { if let id = Player.videoID(w.url) { onOpen(id) } }
         }
         var u = URLComponents(string: "https://www.youtube.com/watch")!
         u.queryItems = [.init(name: "v", value: id)]
