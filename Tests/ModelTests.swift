@@ -456,6 +456,40 @@ final class ModelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(n["buttons"] ?? 0, 6); XCTAssertEqual(n["rate"], 1.5)
     }
 
+    /// La vraie barre, dans un faux lecteur de 800 px : un clic au milieu de la ligne raccourcie doit arriver au milieu pour YouTube.
+    @MainActor func testPlayerBar() async throws {
+        let w = SiteBrowser().webView
+        w.frame = .init(x: 0, y: 0, width: 800, height: 600)
+        w.loadHTMLString("""
+        <div id=movie_player style="position:absolute;inset:0"><div class=ytp-chrome-bottom style="position:absolute;left:0;width:800px">
+        <div class=ytp-progress-bar-container style="position:absolute;width:100%;height:6px"><div class=ytp-progress-bar style="height:6px"></div></div>
+        <div class=ytp-chrome-controls style="display:flex"><div class=ytp-right-controls>
+        <button class=ytp-autonav-toggle>a</button><button class=ytp-fullscreen-button>p</button></div></div></div></div>
+        """, baseURL: URL(string: "https://www.youtube.com/watch?v=abc"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        let r = try await w.callAsyncJavaScript("""
+        await new Promise(f => setTimeout(f, 400));
+        const bar = document.querySelector('.ytp-progress-bar'), box = bar.getBoundingClientRect(), out = {};
+        for (const type of ['mousedown', 'mouseout']) {
+          bar.addEventListener(type, e => { out[type] = e.clientX - box.x; });
+          bar.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: box.x + box.width / 2 }));
+        }
+        document.body.addEventListener('mousedown', e => { out.outside = e.clientX; });
+        document.dispatchEvent(new MouseEvent('mouseup'));
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 33 }));
+        const shown = s => getComputedStyle(document.querySelector(s)).display === 'none' ? 0 : 1;
+        out.width = box.width; out.extra = shown('.ytp-autonav-toggle'); out.full = shown('.ytp-fullscreen-button');
+        out.tint = Number(document.documentElement.style.getPropertyValue('--lucarne-tint'));
+        return out;
+        """, contentWorld: .page) as? [String: Double]
+        let n = try XCTUnwrap(r)
+        XCTAssertEqual(n["width"] ?? 0, 800 - 120 - 202, accuracy: 1); XCTAssertEqual(n["mousedown"] ?? 0, 400, accuracy: 1)
+        // YouTube lit aussi la position quand la souris sort d'un élément de la ligne : sans ça, un clic rapide tombe à côté.
+        XCTAssertEqual(n["mouseout"] ?? 0, 400, accuracy: 1)
+        XCTAssertEqual(n["outside"], 33); XCTAssertEqual(n["extra"], 0); XCTAssertEqual(n["full"], 1)
+        XCTAssertEqual(n["tint"] ?? -1, UserDefaults.standard.double(forKey: "NSGlassTintAmount"), accuracy: 0.001)
+    }
+
     func testDownloadErrors() {
         let account = "sans compte"
         XCTAssertTrue(Downloader.explain("ERROR: [youtube] abc: Private video. Sign in if you've been granted access").contains(account))

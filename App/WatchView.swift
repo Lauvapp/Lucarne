@@ -103,7 +103,7 @@ struct Player: NSViewRepresentable {
     /// Dépend de la structure du site : à revoir ici si YouTube la change.
     private static let css = """
     html, body, ytd-app { background: #000 !important; overflow: hidden !important; }
-    #masthead-container, tp-yt-app-drawer, ytd-mini-guide-renderer, #secondary, #below, #comments, ytd-miniplayer, .ytp-size-button { display: none !important; }
+    #masthead-container, tp-yt-app-drawer, ytd-mini-guide-renderer, #secondary, #below, #comments, ytd-miniplayer { display: none !important; }
     #movie_player:not(:fullscreen) { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2000 !important; border-radius: 0 !important; }
     """
 
@@ -143,7 +143,7 @@ struct Player: NSViewRepresentable {
         c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         c.userContentController.addUserScript(WKUserScript(source: """
         if (location.hostname === 'www.youtube.com') {
-          const s = document.createElement('style'); s.textContent = `\(Self.css + WKWebView.glassCSS)`;
+          const s = document.createElement('style'); s.textContent = `\(Self.css)`;
           document.documentElement.appendChild(s);
           let open = null;
           setInterval(() => {
@@ -155,7 +155,7 @@ struct Player: NSViewRepresentable {
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         c.userContentController.add(context.coordinator, name: "dialog")
         let w = PlayerWebView(frame: .zero, configuration: c)
-        w.enableGlass()
+        w.usePlayerBar()
         w.uiDelegate = context.coordinator
         players.add(w)
         w.underPageBackgroundColor = .black

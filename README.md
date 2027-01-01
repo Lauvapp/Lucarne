@@ -42,6 +42,12 @@ directement. Le texte tapé est envoyé à YouTube sans ton compte, donc sans re
 Bouton en forme de roue dentée, en haut de la fenêtre (ou ⌘,) : page au démarrage (Accueil par défaut), vidéo qui reste en place pendant que les
 suggestions défilent, barre d'outils, SponsorBlock et déconnexion.
 
+## Le lecteur
+
+Une seule barre en Liquid Glass : lecture, temps, ligne de la vidéo, volume, réglages (qualité, vitesse, sous-titres) et plein écran. Le verre suit
+la teinte choisie dans Réglages Système > Apparence. Au clavier : C pour les sous-titres, Maj+N pour la vidéo suivante, T pour le mode cinéma. En
+plein écran, fais défiler vers le bas pour voir les suggestions. Le code est dans `App/PlayerBar.swift`.
+
 ## Sous la vidéo
 
 - **− 1× +** : vitesse de 0,25 à 4×, gardée pour les vidéos suivantes. Un clic sur le chiffre revient à 1×.
