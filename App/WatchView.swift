@@ -143,7 +143,7 @@ struct Player: NSViewRepresentable {
         c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         c.userContentController.addUserScript(WKUserScript(source: """
         if (location.hostname === 'www.youtube.com') {
-          const s = document.createElement('style'); s.textContent = `\(Self.css)`;
+          const s = document.createElement('style'); s.textContent = `\(Self.css + WKWebView.glassCSS)`;
           document.documentElement.appendChild(s);
           let open = null;
           setInterval(() => {
@@ -155,6 +155,7 @@ struct Player: NSViewRepresentable {
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         c.userContentController.add(context.coordinator, name: "dialog")
         let w = PlayerWebView(frame: .zero, configuration: c)
+        w.enableGlass()
         w.uiDelegate = context.coordinator
         players.add(w)
         w.underPageBackgroundColor = .black

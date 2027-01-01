@@ -59,7 +59,7 @@ final class SiteBrowser: PageDialogs, WKNavigationDelegate, WKScriptMessageHandl
         c.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         c.userContentController.addUserScript(WKUserScript(source: """
         if (location.hostname === 'www.youtube.com') {
-          const s = document.createElement('style'); s.textContent = `\(Self.css)`;
+          const s = document.createElement('style'); s.textContent = `\(Self.css + WKWebView.glassCSS)`;
           document.documentElement.appendChild(s);
           // YouTube met le focus sur « Tout » en affichant des résultats : il l'entourerait de rouge et le prendrait
           // au champ de recherche de l'app. Au clavier, les filtres restent accessibles.
@@ -77,6 +77,7 @@ final class SiteBrowser: PageDialogs, WKNavigationDelegate, WKScriptMessageHandl
         c.webExtensionController = sponsorBlock.controller
         webView = WKWebView(frame: .zero, configuration: c)
         super.init()
+        webView.enableGlass()
         c.userContentController.add(self, contentWorld: .defaultClient, name: "lucarne")
         // Une page chargée avant l'extension n'en profiterait pas : la première attend (voir load).
         ready = Task { [sponsorBlock, webView] in
@@ -274,6 +275,25 @@ extension WKPreferences {
     func enablePictureInPicture() {
         if responds(to: Selector(("_setAllowsPictureInPictureMediaPlayback:"))) { setValue(true, forKey: "allowsPictureInPictureMediaPlayback") }
     }
+}
+
+extension WKWebView {
+    /// Le Liquid Glass d'Apple derrière les commandes du lecteur de YouTube, même en plein écran. WebKit n'offre pas de réglage
+    /// public : si une version de macOS retire celui-ci, les commandes gardent leur fond gris, sans plantage.
+    func enableGlass() {
+        if responds(to: Selector(("_setUseSystemAppearance:"))) { setValue(true, forKey: "useSystemAppearance") }
+    }
+    /// Dépend de la structure du site : à revoir ici si YouTube la change.
+    static let glassCSS = """
+    @supports (-apple-visual-effect: -apple-system-glass-material) {
+      #movie_player :is(.ytp-play-button, .ytp-prev-button, .ytp-next-button, .ytp-volume-area, .ytp-time-wrapper,
+          .ytp-chapter-title, .ytp-right-controls, .ytp-settings-menu,
+          yt-player-quick-action-buttons, .ytp-fullscreen-grid-expand-button) {
+        color-scheme: dark; background: none !important; -apple-visual-effect: -apple-system-glass-material; }
+      /* Sinon le verre s'étend à ce qui dépasse. */
+      #movie_player :is(.ytp-volume-area, .ytp-right-controls, .ytp-fullscreen-grid-expand-button) { overflow: clip; }
+    }
+    """
 }
 
 /// En plein écran, WebKit déplace la vue web dans sa propre fenêtre. Si SwiftUI la gérait directement, il continuerait à lui
