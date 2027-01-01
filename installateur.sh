@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-version=1.7
+version=1.8
 
 # Sans les infos de débogage, qui contiennent les chemins de ce Mac.
 xcodebuild -quiet -project Lucarne.xcodeproj -target Lucarne -configuration Release \
