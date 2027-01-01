@@ -46,7 +46,8 @@ suggestions défilent, barre d'outils, SponsorBlock et déconnexion.
 
 Une seule barre en Liquid Glass : lecture, temps, ligne de la vidéo, volume, réglages (qualité, vitesse, sous-titres) et plein écran. Le verre suit
 la teinte choisie dans Réglages Système > Apparence. Au clavier : C pour les sous-titres, Maj+N pour la vidéo suivante, T pour le mode cinéma. En
-plein écran, fais défiler vers le bas pour voir les suggestions. Le code est dans `App/PlayerBar.swift`.
+plein écran, fais défiler vers le bas pour voir les suggestions. La roue dentée ouvre un menu du Mac, avec les choix de chaque ligne à côté ;
+seul le style des sous-titres reste dans le menu de YouTube. Le code est dans `App/PlayerBar.swift`.
 
 ## Sous la vidéo
 

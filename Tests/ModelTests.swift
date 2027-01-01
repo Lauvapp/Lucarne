@@ -490,6 +490,51 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(n["tint"] ?? -1, UserDefaults.standard.double(forKey: "NSGlassTintAmount"), accuracy: 0.001)
     }
 
+    /// La roue dentée ouvre un menu du Mac, lu dans un faux menu de YouTube : un choix du sous-menu doit cliquer sur la bonne ligne.
+    @MainActor func testPlayerMenu() async throws {
+        let w = SiteBrowser().webView
+        w.frame = .init(x: 0, y: 0, width: 800, height: 600)
+        let window = NSWindow(contentRect: w.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = w
+        // macOS n'ouvre pas de menu dans une fenêtre absente de l'écran : celle-ci y est, transparente.
+        window.isReleasedWhenClosed = false; window.alphaValue = 0; window.orderFrontRegardless()
+        defer { window.close() }
+        w.loadHTMLString("""
+        <div id=movie_player style="position:absolute;inset:0"><div class=ytp-settings-menu style="display:none"></div>
+        <div class=ytp-chrome-bottom style="position:absolute;left:0;width:800px"><button class=ytp-settings-button>r</button></div></div>
+        <script>
+        const menu = document.querySelector('.ytp-settings-menu'), gear = document.querySelector('.ytp-settings-button');
+        window.picked = [];
+        const row = (role, name, more = '') => `<div class=ytp-menuitem role=${role} ${more}><div class=ytp-menuitem-label>${name}</div></div>`;
+        const main = () => { menu.innerHTML = '<div class=ytp-panel>' + row('menuitemcheckbox', 'Volume stable', 'aria-checked=true') + row('menuitem', 'Qualité', 'aria-haspopup=true') + '</div>';
+          menu.querySelector('[aria-haspopup]').onclick = sub; };
+        const sub = () => { menu.innerHTML = '<div class=ytp-panel><button class=ytp-panel-back-button></button>' + row('menuitemradio', '720p') + row('menuitemradio', '480p', 'aria-checked=true') + '</div>';
+          menu.querySelector('button').onclick = main;
+          menu.querySelectorAll('.ytp-menuitem').forEach(e => e.onclick = () => { picked.push(e.innerText); show(false); }); };
+        const show = on => { menu.style.display = on ? 'block' : 'none'; gear.ariaExpanded = on; if (on) main(); };
+        gear.onclick = () => show(!menu.offsetHeight);
+        </script>
+        """, baseURL: URL(string: "https://www.youtube.com/watch?v=abc"))
+        while w.isLoading { try await Task.sleep(for: .milliseconds(50)) }
+        var seen: [String] = []
+        let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            MainActor.assumeIsolated {
+                guard let menu = n.object as? NSMenu, seen.isEmpty, let sub = menu.items.last?.submenu else { return }
+                seen = (menu.items + sub.items).map { ($0.state == .on ? "✓" : "") + $0.title }
+                // Trop tôt pendant l'ouverture : macOS ne refermerait pas le menu.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { sub.performActionForItem(at: 0); menu.cancelTrackingWithoutAnimation() }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let r = try await w.callAsyncJavaScript("""
+        gear.click();
+        await new Promise(f => setTimeout(f, 1500));
+        return { picked, open: menu.offsetHeight, hidden: document.querySelector('#movie_player').hasAttribute('data-lucarne-menu') };
+        """, contentWorld: .page) as? [String: Any]
+        XCTAssertEqual(seen, ["✓Volume stable", "", "Qualité", "720p", "✓480p"])
+        XCTAssertEqual(r?["picked"] as? [String], ["720p"]); XCTAssertEqual(r?["open"] as? Int, 0); XCTAssertEqual(r?["hidden"] as? Bool, false)
+    }
+
     func testDownloadErrors() {
         let account = "sans compte"
         XCTAssertTrue(Downloader.explain("ERROR: [youtube] abc: Private video. Sign in if you've been granted access").contains(account))
